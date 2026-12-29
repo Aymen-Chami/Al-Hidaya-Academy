@@ -39,13 +39,14 @@ class AttendanceRecord(Base):
 
 
 class YearArchive(Base):
-    """The enrollment PDF saved by a year-end reset, in the same transaction as the reset."""
+    """The enrollment PDF and Excel file saved by a year-end reset, in the same transaction as the reset."""
 
     __tablename__ = "year_archives"
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     filename: Mapped[str] = mapped_column(String(120))
     pdf: Mapped[bytes] = mapped_column(LargeBinary)
+    xlsx: Mapped[bytes | None] = mapped_column(LargeBinary)  # null for years saved before there was one
     student_count: Mapped[int]
     enrollment_count: Mapped[int]
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

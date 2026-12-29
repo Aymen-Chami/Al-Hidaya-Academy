@@ -75,4 +75,5 @@ class YearArchiveOut(Schema):
     filename: str
     student_count: int
     enrollment_count: int
+    has_excel: bool
     created_at: datetime

@@ -12,6 +12,7 @@ from datetime import date, datetime
 
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from openpyxl.workbook.workbook import Workbook as Book
 
 from app.core.errors import bad_request
 from app.models.enums import AttendanceStatus, Period
@@ -25,6 +26,7 @@ MARKS = {
     "absent": AttendanceStatus.ABSENT,
     "other": AttendanceStatus.OTHER,
 }
+SINGLE_NAME = "(last name?)"
 _PERIOD = re.compile(r"^\s*(?:period\s*([123])|all\s+periods?)\s*$", re.IGNORECASE)
 
 
@@ -43,20 +45,23 @@ class Workbook:
 
 
 def _unreadable():
-    return bad_request("UNREADABLE_FILE", "That file couldn't be read. Upload the attendance workbook (.xlsx).")
+    return bad_request("UNREADABLE_FILE", "That file couldn't be read. Upload an Excel workbook (.xlsx).")
 
 
-def read_workbook(content: bytes) -> Workbook:
+def open_workbook(content: bytes) -> Book:
     if len(content) > MAX_BYTES:
         raise bad_request("FILE_TOO_LARGE", "That file is too large. The limit is 5 MB.")
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED:
                 raise bad_request("FILE_TOO_LARGE", "That file is too large to read.")
-        book = load_workbook(io.BytesIO(content), data_only=True)
+        return load_workbook(io.BytesIO(content), data_only=True)
     except (zipfile.BadZipFile, InvalidFileException, KeyError, ValueError, OSError) as exc:
         raise _unreadable() from exc
 
+
+def read_attendance(book: Book) -> Workbook:
+    """The attendance tables in a workbook. There may be none."""
     out = Workbook()
     for sheet in book.worksheets:
         table: SheetTable | None = None
@@ -91,16 +96,10 @@ def read_workbook(content: bytes) -> Workbook:
                 continue
             table.students.append({"name": " ".join(first.split()), "marks": marks})
     out.tables = [t for t in out.tables if t.students]
-    if not out.tables:
-        raise bad_request(
-            "NOTHING_TO_IMPORT",
-            "No attendance tables were found. Each table needs a heading row with the period "
-            '("Period 1" or "All periods") and the dates.',
-        )
     return out
 
 
 def split_name(name: str) -> tuple[str, str]:
     """ "Mary Ann Lee" -> ("Mary Ann", "Lee"). A single name gets a placeholder to fix later."""
     parts = name.split()
-    return (" ".join(parts[:-1])[:80], parts[-1][:80]) if len(parts) > 1 else (name[:80], "(last name?)")
+    return (" ".join(parts[:-1])[:80], parts[-1][:80]) if len(parts) > 1 else (name[:80], SINGLE_NAME)

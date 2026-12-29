@@ -110,6 +110,9 @@ without a refresh.
 ### Menu and Home
 
 - Everyone starts on **Home**, which lists what needs attention and links to it (`src/views/HomeView.jsx`).
+- A parent's Home has **To do** (payments, new messages, missing classes or safety information), a card per
+  child (`src/components/ChildCards.jsx`), homework and dates. Boxes with nothing in them are left out. New stars
+  or a higher level since the last visit show a small celebration; what was already seen is kept in the browser.
 - The menu has up to five sections per role (`menuFor` in `src/ClassSignupApp.jsx`). From 1240px wide it is a
   sidebar listing every page; on tablets, a row with the section's pages under it; on phones, a bar at the bottom.
 - The Principal's and Management's Home has charts (`src/components/Insights.jsx`): attendance on the last 10
@@ -168,6 +171,7 @@ without a refresh.
 
 - Management and the Principal set the first and last day of school and add No class, Exam and Event dates.
   Every Sunday in between is a class day, except on No class dates.
+- It shows one month at a time: a grid with holidays, exams, events and class days in color, and a list beside it.
 - **Anyone can read the calendar.** It can be downloaded, or subscribed to at `/api/v1/calendar.ics`.
 
 ### Homework
@@ -232,6 +236,19 @@ without a refresh.
 - Existing marks are never changed, so importing twice is safe. Hidden rows are left out, and unclear
   names are listed. Imported children are linked to a parent account on the **People and accounts** page.
 
+#### Student list
+
+- The same page also takes a **student list**: a sheet with the headings First name and Last name, and optionally
+  Class, Period, Parent email and Status (`services/students_xlsx.py`). **Download Excel** makes one, with a
+  sheet of day-by-day attendance per class, and there's an empty one to fill in.
+- Children are matched by name and parent email, or by the Student no. in a list made by the app. A name that
+  belongs to another parent's account, or to more than one child, is skipped and reported.
+- Children go into their classes approved. Those listed as Waitlist, Left class or Not approved are added
+  without the class. A child without a family is connected to the active account with the parent's email.
+- Nobody is removed and nobody is moved to another family. No emails are sent.
+- When a file has both a list and attendance, the Principal picks which one to import. Attendance is only
+  needed to bring back a year that was cleared.
+
 ### Tuition
 
 - The Principal sets the monthly and quarterly fee, sibling discount, due day and billed months, and
@@ -293,10 +310,11 @@ Everything above, plus:
   accounts, force-sign-out a user, delete a child.
 - **Audit log** — who did what, when.
 - **Start a new school year** (bottom of Classes) — after a Yes/No confirmation, saves the enrollment
-  as a PDF, then clears every enrolment, waitlist entry and attendance mark. Children, family
-  accounts, classes and teacher assignments stay. No emails are sent. The PDF is stored in
-  `year_archives` in the same transaction, so nothing is cleared unless it was saved, and it can be
-  downloaded again later. It holds attendance totals per child, not the day-by-day marks.
+  as an Excel file and a PDF, then clears every enrolment, waitlist entry and attendance mark. Children, family
+  accounts, classes and teacher assignments stay. No emails are sent. Both files are stored in
+  `year_archives` in the same transaction, so nothing is cleared unless they were saved, and they can be
+  downloaded again later. The PDF has attendance totals per child; the Excel file also has the day-by-day marks.
+  Safety information, stars and comments aren't in either, and stay in the app.
 
 ## 4. The rules the system enforces
 
@@ -482,7 +500,7 @@ with a named CHECK constraint (easier to migrate than native Postgres enums).
 | `outbox_emails` | `id, to_email, template, params, attempts, next_attempt_at, sent_at, last_error, created_at` |
 | `audit_events` | `id, actor_id, action, entity_type, entity_id, details, created_at` |
 | `attendance_records` | `id, student_id, class_id, day, status, marked_by, updated_at` (one per child, class and day) |
-| `year_archives` | `id, filename, pdf, student_count, enrollment_count, created_by, created_at` |
+| `year_archives` | `id, filename, pdf, xlsx, student_count, enrollment_count, created_by, created_at` |
 | `tuition_settings`, `family_plans`, `tuition_charges`, `payments` | Tuition; amounts in whole cents (`app/models/tuition.py`) |
 | `class_skills`, `skill_entries`, `teacher_comments`, `star_awards`, `point_redemptions` | Student progress (`app/models/progress.py`) |
 | `message_threads`, `thread_messages`, `thread_reads`, `newsletters`, `reminders_sent`, `school_answers`, `assistant_questions` | Communication (`app/models/communication.py`) |
@@ -694,7 +712,7 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | Tuition | `/tuition/settings`, `/tuition/families`, `/tuition/report(.pdf)`, `/tuition/charges/{id}`, `/tuition/payments/{id}` · `GET /me/payments` |
 | Progress | `/progress/classes/{id}`, `/progress/skills/{id}`, `/progress/entries/{kind}/{id}` · `GET /students/{id}/report(.pdf)` |
 | Communication | `/messages`, `/newsletters`, `/assistant` · `GET /me/newsletters` · `GET /me/alerts` |
-| School year | `GET /admin/enrollment.pdf` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` |
+| School year | `GET /admin/enrollment.pdf` · `GET /admin/students.xlsx` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` · `/xlsx` |
 | Admin classes | `GET/POST /admin/classes` · `GET/PATCH/DELETE /admin/classes/{id}` · `POST /admin/classes/{id}/move` · `PUT/DELETE /admin/classes/{id}/teacher` · `POST /admin/classes/{id}/enrollments` · `DELETE /admin/enrollments/{id}` · `DELETE /admin/waitlist/{id}` |
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
@@ -719,7 +737,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings` | – | – | – | – | ✓ |
 | `/progress/*`, `/newsletters*` | – | – | own | ✓ | ✓ |
 | `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own |
-| `/admin/enrollment.pdf`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |
+| `/admin/enrollment.pdf`, `/admin/students.xlsx`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |
 | `/teacher/classes/{id}/claim` | – | – | ✓ | – | – |
 | `/admin/classes*`, `/admin/students` (read/create/update), `/admin/users` (read) | – | – | – | ✓ | ✓ |
 | `GET /admin/enrollments` (queue, read-only) | – | – | – | ✓ | ✓ |

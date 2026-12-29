@@ -1,7 +1,8 @@
 // The school calendar. Anyone can read it and add it to their phone; Management and the Principal
 // keep the dates. Sundays with class come from the first and last day, minus "No class" dates.
+// One month at a time: the grid shows where the dates fall, the list below says what they are.
 import { useState } from "react";
-import { CalendarDays, Download, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { calendarApi } from "../api/endpoints";
 import { isAdmin, useAuth } from "../auth/context";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
@@ -10,25 +11,31 @@ import { useAction, useResource } from "../lib/hooks";
 import { formatDay, formatDays, toDay } from "../lib/domain";
 
 const KINDS = { no_class: { label: "No class", tone: "danger" }, exam: { label: "Exam", tone: "warning" }, event: { label: "Event", tone: "info" } };
-const month = (day) => formatDay(`${day.slice(0, 7)}-01`, { month: "long", year: "numeric" });
+const monthName = (m) => formatDay(`${m}-01`, { month: "long", year: "numeric" });
+const addMonths = (m, n) => {
+  const [y, mo] = m.split("-").map(Number);
+  return toDay(new Date(y, mo - 1 + n, 1)).slice(0, 7);
+};
 
 export default function CalendarView({ notify }) {
   const { user } = useAuth();
   const admin = isAdmin(user);
   const cal = useResource(calendarApi.get, { interval: 60000 });
   const [adding, setAdding] = useState(false);
-  const [past, setPast] = useState(false);
+  const [picked, setPicked] = useState(null); // "2027-01"; null until a month is chosen
   const { run, busy } = useAction(notify);
   if (cal.loading) return <LoadingState label="Loading the calendar…" />;
   if (!cal.data) return <ErrorState error={cal.error} onRetry={cal.reload} />;
 
   const today = toDay(new Date());
-  const all = [
-    ...cal.data.class_days.map((d) => ({ key: `class-${d}`, first_day: d, last_day: d, title: "Sunday School" })),
-    ...cal.data.events.map((e) => ({ ...e, key: `event-${e.id}` })),
-  ].sort((a, b) => a.first_day.localeCompare(b.first_day));
-  const shown = past ? all : all.filter((e) => e.last_day >= today);
-  const months = [...new Set(shown.map((e) => month(e.first_day)))];
+  const { class_days, events } = cal.data;
+  const all = [...class_days, ...events.flatMap((e) => [e.first_day, e.last_day])].sort();
+  const first = all[0]?.slice(0, 7);
+  const last = all.at(-1)?.slice(0, 7);
+  const now = today.slice(0, 7);
+  const month = picked ?? (first && now < first ? first : now > last ? last : now);
+  const dated = events.filter((e) => e.first_day.slice(0, 7) <= month && e.last_day.slice(0, 7) >= month).sort((a, b) => a.first_day.localeCompare(b.first_day));
+  const sundays = class_days.filter((d) => d.startsWith(month));
 
   return (
     <div className="page">
@@ -71,28 +78,64 @@ export default function CalendarView({ notify }) {
               <RefreshCw size={15} aria-hidden="true" />
               Subscribe on iPhone or Mac
             </a>
-            {all.some((e) => e.last_day < today) && (
-              <button type="button" className="btn btn--link" onClick={() => setPast((p) => !p)}>
-                {past ? "Hide past dates" : "Show past dates"}
-              </button>
-            )}
           </div>
           <p className="muted">Subscribing keeps up with changes. A downloaded file doesn't.</p>
-          {months.map((m) => (
-            <section key={m} className="panel calendar-month" aria-label={m}>
-              <h2 className="panel__title">{m}</h2>
-              <ul className="rows">
-                {shown
-                  .filter((e) => month(e.first_day) === m)
-                  .map((e) => (
-                    <CalendarRow key={e.key} entry={e} admin={admin} run={run} busy={busy} reload={cal.reload} />
+          <section className="panel calendar-month" aria-labelledby="month-title">
+            <div className="calendar-month__head">
+              <button type="button" className="icon-btn" aria-label="Previous month" disabled={month <= (first < now ? first : now)} onClick={() => setPicked(addMonths(month, -1))}>
+                <ChevronLeft size={20} aria-hidden="true" />
+              </button>
+              <h2 id="month-title" className="panel__title" aria-live="polite">
+                {monthName(month)}
+              </h2>
+              <button type="button" className="icon-btn" aria-label="Next month" disabled={month >= (last > now ? last : now)} onClick={() => setPicked(addMonths(month, 1))}>
+                <ChevronRight size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="calendar-month__body">
+              <MonthGrid month={month} today={today} sundays={sundays} events={dated} />
+              <div>
+                <ul className="rows">
+                  {dated.map((e) => (
+                    <CalendarRow key={e.id} entry={{ ...e, key: `event-${e.id}` }} admin={admin} run={run} busy={busy} reload={cal.reload} />
                   ))}
-              </ul>
-            </section>
-          ))}
-          {shown.length === 0 && <p className="muted">Nothing more this year.</p>}
+                  <li className="rows__item rows__item--wrap">
+                    <span className="calendar-day">{sundays.length > 0 ? sundays.map((d) => Number(d.slice(8))).join(", ") : "None"}</span>
+                    <p className="rows__main">Sunday School</p>
+                    <Pill>Class</Pill>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </section>
         </>
       )}
+    </div>
+  );
+}
+
+// Six weeks at most, Sunday first. Colors repeat what the list says in words, so screen readers skip it.
+function MonthGrid({ month, today, sundays, events }) {
+  const [y, m] = month.split("-").map(Number);
+  const blanks = new Date(y, m - 1, 1).getDay();
+  const count = new Date(y, m, 0).getDate();
+  return (
+    <div className="month-grid" aria-hidden="true">
+      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+        <span key={d} className="month-grid__name">
+          {d}
+        </span>
+      ))}
+      {Array.from({ length: count }, (_, i) => {
+        const day = `${month}-${String(i + 1).padStart(2, "0")}`;
+        const on = events.filter((e) => e.first_day <= day && e.last_day >= day);
+        const kind = on.find((e) => e.kind === "no_class")?.kind ?? on.find((e) => e.kind === "exam")?.kind ?? on[0]?.kind ?? (sundays.includes(day) ? "class" : undefined);
+        return (
+          <span key={day} className={cx("month-grid__day", day === today && "is-today")} data-kind={kind} style={i === 0 ? { gridColumnStart: blanks + 1 } : undefined}>
+            {i + 1}
+          </span>
+        );
+      })}
     </div>
   );
 }

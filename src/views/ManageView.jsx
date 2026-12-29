@@ -49,7 +49,7 @@ const fetchUsers = () => adminApi.users();
 const studentMatches = (entry, q) =>
   `${entry.first_name} ${entry.last_name}`.toLowerCase().includes(q) || (entry.family?.email ?? "").toLowerCase().includes(q);
 
-export default function ManageView({ notify }) {
+export default function ManageView({ notify, navigate }) {
   const { user } = useAuth();
   const classesRes = useResource(adminApi.classes, { interval: 10000 });
   const usersRes = useResource(fetchUsers, { interval: 0 });
@@ -228,7 +228,7 @@ export default function ManageView({ notify }) {
         })}
       </div>
 
-      {principal && <NewYearPanel run={run} busy={busy} onReset={reload} />}
+      {principal && <NewYearPanel run={run} busy={busy} onReset={reload} navigate={navigate} />}
     </div>
   );
 }

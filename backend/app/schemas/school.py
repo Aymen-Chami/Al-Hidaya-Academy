@@ -202,8 +202,47 @@ class ImportClass(Schema):
     teacher: str | None
 
 
+class ListedStudent(Schema):
+    number: int | None = None  # the child's number in the app, when the list came from it
+    first_name: Name
+    last_name: Name
+    email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254)] | None
+
+
+class StudentGroup(Schema):
+    """The children of one class in an uploaded student list. An empty class name means no class."""
+
+    class_name: Text120
+    period: Period | None
+    class_id: int | None  # null = create the class, unless class_name is empty
+    students: Annotated[list[ListedStudent], Field(min_length=1, max_length=1000)]
+
+
+class PreviewListed(ListedStudent):
+    state: Literal["new", "known", "ambiguous", "other_family"]
+    links: bool  # will be connected to the parent account with this email
+
+
+class PreviewGroup(StudentGroup):
+    students: list[PreviewListed]
+
+
+class StudentImportIn(Schema):
+    groups: Annotated[list[StudentGroup], Field(min_length=1, max_length=200)]
+
+
+class StudentImportOut(Schema):
+    classes_created: int
+    students_created: int
+    enrolled: int
+    linked: int
+    skipped: list[str]
+
+
 class ImportPreviewOut(Schema):
     tables: list[PreviewTable]
+    groups: list[PreviewGroup]  # from a student list; empty when the file has none
+    without_class: int
     classes: list[ImportClass]
     hidden_rows: int
     unknown_marks: dict[str, int]

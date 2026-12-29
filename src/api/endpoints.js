@@ -62,7 +62,10 @@ export const yearApi = {
   archives: () => request("/admin/archives"),
   reset: () => post("/admin/year-reset", { confirm: true }),
   currentPdfUrl: "/api/v1/admin/enrollment.pdf",
+  currentExcelUrl: "/api/v1/admin/students.xlsx",
+  blankExcelUrl: "/api/v1/admin/students.xlsx?blank=true",
   archivePdfUrl: (id) => `/api/v1/admin/archives/${id}/pdf`,
+  archiveExcelUrl: (id) => `/api/v1/admin/archives/${id}/xlsx`,
 };
 
 // Management + Principal (some writes are Principal-only; the server enforces it).
@@ -178,6 +181,7 @@ export const childrenAdminApi = {
 export const importApi = {
   preview: (file) => uploadFile("/admin/import/preview", file),
   run: (tables) => post("/admin/import", { tables }),
+  runStudents: (groups) => post("/admin/import/students", { groups }),
 };
 
 // What visitors see on the front page. Anyone can read it; the Principal saves it.

@@ -1,14 +1,16 @@
 // The first page after logging in: what needs attention, for each role. Everything here links to
 // the page where it's dealt with.
 import { useCallback, useState } from "react";
-import { BookOpen, CalendarCheck, CalendarX, ChevronRight, CircleCheck, ClipboardCheck, Clock, CreditCard, HeartPulse, House, Megaphone, MessageCircle, Newspaper, Star, UserPlus, Users } from "lucide-react";
-import { absencesApi, announcementsApi, attendanceApi, calendarApi, childrenAdminApi, eventsApi, familyApi, homeworkApi, messagesApi, progressApi, safetyApi, tuitionApi } from "../api/endpoints";
+import { BookOpen, CalendarCheck, ChevronRight, CircleCheck, ClipboardCheck, Clock, CreditCard, HeartPulse, House, Megaphone, MessageCircle, Newspaper, UserPlus, Users } from "lucide-react";
+import { absencesApi, announcementsApi, attendanceApi, calendarApi, childrenAdminApi, eventsApi, familyApi, homeworkApi, messagesApi, safetyApi, tuitionApi } from "../api/endpoints";
 import { isAdmin, isPrincipal, isTeacher, useAuth } from "../auth/context";
+import ChildCards, { Celebration } from "../components/ChildCards";
 import Insights from "../components/Insights";
-import { AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
+import { EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
-import { CHARGE_STATUS, formatDate, formatDay, formatDays, fullName, lastSunday, periodLabel, plural, schoolYear, toDay, usd } from "../lib/domain";
+import { useReports } from "../lib/reports";
+import { formatDate, formatDay, formatDays, fullName, lastSunday, periodLabel, plural, toDay, usd } from "../lib/domain";
 
 export default function HomeView({ navigate, alerts, notify }) {
   const { user } = useAuth();
@@ -25,12 +27,12 @@ export default function HomeView({ navigate, alerts, notify }) {
 
 // tasks: [{ show, icon, text, detail?, to, urgent? }]. `ready` is false until every count is known,
 // so "all caught up" never appears too early.
-function Tasks({ tasks, ready, navigate }) {
+function Tasks({ title = "Needs your attention", tasks, ready, failed, navigate }) {
   const open = tasks.filter((t) => t.show);
   return (
     <section className="panel" aria-labelledby="tasks-title">
       <h2 id="tasks-title" className="panel__title">
-        Needs your attention
+        {title}
       </h2>
       {open.length > 0 ? (
         <ul className="tasks">
@@ -55,15 +57,16 @@ function Tasks({ tasks, ready, navigate }) {
           You're all caught up.
         </p>
       ) : (
-        <p className="muted section-gap--sm">Checking…</p>
+        <p className="muted section-gap--sm">{failed ? "Couldn't check everything. Please refresh the page." : "Checking…"}</p>
       )}
     </section>
   );
 }
 
-function LatestAnnouncement({ navigate }) {
+function LatestAnnouncement({ navigate, hideEmpty }) {
   const list = useResource(announcementsApi.list, { interval: 60000 });
   const latest = list.data?.[0];
+  if (hideEmpty && !latest) return null;
   return (
     <section className="panel" aria-labelledby="news-title">
       <div className="home-head">
@@ -332,8 +335,6 @@ function TeacherHome({ navigate, alerts }) {
 
 function ParentHome({ navigate, alerts, notify }) {
   const overview = useResource(familyApi.overview, { interval: 30000 });
-  const attendance = useResource(familyApi.attendance, { interval: 30000 });
-  const payments = useResource(tuitionApi.mine, { interval: 30000 });
   if (overview.loading) return <LoadingState label="Loading…" />;
   if (!overview.data) return <ErrorState error={overview.error} onRetry={overview.reload} />;
   const { students } = overview.data;
@@ -353,96 +354,58 @@ function ParentHome({ navigate, alerts, notify }) {
       </EmptyState>
     );
   }
+  return <FamilyHome students={students} navigate={navigate} alerts={alerts} notify={notify} />;
+}
+
+function FamilyHome({ students, navigate, alerts, notify }) {
+  const attendance = useResource(familyApi.attendance, { interval: 30000 });
+  const payments = useResource(tuitionApi.mine, { interval: 30000 });
+  const homework = useResource(homeworkApi.mine, { interval: 60000 });
+  const reports = useReports(students);
+  const ids = students.map((s) => s.id).join(",");
+  const fetchSafety = useCallback(async () => {
+    const list = ids.split(",");
+    const saved = await Promise.all(list.map((id) => safetyApi.student(id)));
+    return list.filter((_, i) => !saved[i]).map(Number); // the children without any
+  }, [ids]);
+  const unsafe = useResource(fetchSafety, { interval: 0 });
+
+  const tasks = [
+    ...paymentTasks(payments.data?.charges ?? []),
+    unreadTask(alerts),
+    ...students
+      .filter((s) => s.waitlist.length === 0 && !s.enrollments.some((e) => e.status !== "rejected"))
+      .map((s) => ({ show: true, icon: BookOpen, text: `Choose classes for ${s.first_name}`, to: "signup-sheet" })),
+    ...students
+      .filter((s) => unsafe.data?.includes(s.id))
+      .map((s) => ({ show: true, icon: HeartPulse, text: `Add ${s.first_name}'s safety information`, detail: "Allergies and who to call.", to: "children" })),
+  ];
+  const ready = alerts.messages !== undefined && payments.data && unsafe.data;
   return (
     <div className="home-grid">
-      <section className="panel home-grid__wide" aria-labelledby="kids-title">
-        <div className="home-head">
-          <h2 id="kids-title" className="panel__title">
-            My children
-          </h2>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => navigate("absences")}>
-            <CalendarX size={15} aria-hidden="true" />
-            Report an absence
-          </button>
-        </div>
-        <ul className="rows">
-          {students.map((s) => (
-            <ChildLine key={s.id} student={s} latest={attendance.data?.find((a) => a.student_id === s.id)?.records[0]} navigate={navigate} />
-          ))}
-        </ul>
-      </section>
-      <Homework students={students} notify={notify} />
+      <Celebration students={students} reports={reports.data} navigate={navigate} />
+      <div className="home-grid__wide">
+        <Tasks title="To do" tasks={tasks} ready={ready} failed={payments.error || unsafe.error} navigate={navigate} />
+      </div>
+      <ChildCards students={students} attendance={attendance.data} reports={reports.data} homework={homework.data} navigate={navigate} />
+      <Homework students={students} list={homework} notify={notify} />
       <HelpWanted navigate={navigate} />
       <NextDates navigate={navigate} />
-      <NextPayment payments={payments} navigate={navigate} />
-      <section className="panel" aria-labelledby="messages-title">
-        <h2 id="messages-title" className="panel__title">
-          Messages
-        </h2>
-        <p className={cx("section-gap--sm", !alerts.messages && "muted")}>
-          {alerts.messages === undefined ? "Checking…" : alerts.messages > 0 ? <strong>{plural(alerts.messages, "conversation")} with new messages</strong> : "No new messages."}
-        </p>
-        <button type="button" className={cx("btn btn--sm", alerts.messages > 0 ? "btn--primary" : "btn--ghost")} onClick={() => navigate("messages")}>
-          <MessageCircle size={16} aria-hidden="true" />
-          Open messages
-        </button>
-      </section>
-      <LatestAnnouncement navigate={navigate} />
+      <LatestAnnouncement navigate={navigate} hideEmpty />
     </div>
   );
 }
 
-function ChildLine({ student: s, latest, navigate }) {
-  const today = toDay(new Date());
-  const fetchReport = useCallback(() => progressApi.report(s.id, schoolYear(today).from, today), [s.id, today]);
-  const report = useResource(fetchReport, { interval: 0 });
-  const fetchSafety = useCallback(() => safetyApi.student(s.id), [s.id]);
-  const safety = useResource(fetchSafety, { interval: 0 });
-  const pending = s.enrollments.filter((e) => e.status === "pending").length;
-  const inClass = s.enrollments.some((e) => e.status !== "rejected") || s.waitlist.length > 0;
-  return (
-    <li className="rows__item rows__item--wrap">
-      <div className="rows__main">
-        <p className="rows__title">
-          <button type="button" className="name-link" onClick={() => navigate(`my-progress?child=${s.id}`)}>
-            {s.first_name}
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
-        </p>
-        <p className="home-line">
-          {latest ? (
-            <>
-              <AttendancePill status={latest.status} />
-              <span className="muted">{formatDay(latest.day, { month: "short", day: "numeric" })}</span>
-            </>
-          ) : (
-            <span className="muted">No attendance yet</span>
-          )}
-          {report.data && (
-            <span className="home-stars">
-              <Star size={14} aria-hidden="true" />
-              {plural(report.data.points.stars, "star")}
-            </span>
-          )}
-          {pending > 0 && <Pill tone="warning">{plural(pending, "class", "es")} pending</Pill>}
-        </p>
-      </div>
-      <div className="rows__tools">
-        {!inClass && (
-          <button type="button" className="btn btn--primary btn--sm" onClick={() => navigate("signup-sheet")}>
-            <BookOpen size={15} aria-hidden="true" />
-            Choose classes
-          </button>
-        )}
-        {!safety.loading && !safety.error && !safety.data && (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => navigate("children")} aria-label={`Add safety information for ${s.first_name}`}>
-            <HeartPulse size={15} aria-hidden="true" />
-            Add safety information
-          </button>
-        )}
-      </div>
-    </li>
-  );
+// What's late, then the next bill. Bills the parent says they've paid wait for the Principal, not them.
+function paymentTasks(charges) {
+  const open = charges.filter((c) => c.balance_cents > 0 && !c.notice);
+  const late = open.filter((c) => c.status === "overdue");
+  const next = open.filter((c) => c.status !== "overdue").sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+  const total = late.reduce((n, c) => n + c.balance_cents, 0);
+  return [
+    { show: late.length > 0, icon: CreditCard, text: `${usd(total)} overdue`, detail: late.map((c) => c.label).join(", "), to: "my-payments", urgent: true },
+    { show: Boolean(next), icon: CreditCard, text: next && `${usd(next.balance_cents)} due ${formatDay(next.due_date, { month: "short", day: "numeric" })}`, detail: next?.label, to: "my-payments" },
+  ];
 }
 
 // Open event sheets, with what this parent already took on.
@@ -476,8 +439,7 @@ function HelpWanted({ navigate }) {
 }
 
 // The latest homework from each child's classes, with a box to tick when it's done.
-function Homework({ students, notify }) {
-  const list = useResource(homeworkApi.mine, { interval: 60000 });
+function Homework({ students, list, notify }) {
   const [saving, setSaving] = useState({}); // ticks shown before the server has answered
   const { run } = useAction(notify);
   const tick = (key, h, done) =>
@@ -529,35 +491,3 @@ function Homework({ students, notify }) {
     </section>
   );
 }
-
-function NextPayment({ payments, navigate }) {
-  const open = (payments.data?.charges ?? []).filter((c) => c.balance_cents > 0).sort((a, b) => a.due_date.localeCompare(b.due_date));
-  const next = open[0];
-  const owed = open.reduce((n, c) => n + c.balance_cents, 0);
-  return (
-    <section className="panel" aria-labelledby="pay-title">
-      <div className="home-head">
-        <h2 id="pay-title" className="panel__title">
-          Next payment
-        </h2>
-        <button type="button" className="btn btn--link" onClick={() => navigate("my-payments")}>
-          See payments
-        </button>
-      </div>
-      {next ? (
-        <>
-          <p className="home-amount">
-            {usd(next.balance_cents)} <Pill tone={CHARGE_STATUS[next.status].tone}>{CHARGE_STATUS[next.status].label}</Pill>
-          </p>
-          <p className="muted">
-            {next.label}, due {formatDay(next.due_date)}
-          </p>
-          {open.length > 1 && <p className="muted">{usd(owed)} owed in total</p>}
-        </>
-      ) : (
-        <p className="muted section-gap--sm">{payments.data ? "Nothing to pay right now." : payments.error ? "Couldn't load payments." : "Loading…"}</p>
-      )}
-    </section>
-  );
-}
-

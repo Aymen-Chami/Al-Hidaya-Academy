@@ -58,12 +58,24 @@ async def enrollment_report(session: AsyncSession) -> dict:
     }
 
 
+async def all_marks(session: AsyncSession) -> list[dict]:
+    """Every attendance mark of the year, for the Excel file."""
+    a, s = attendance_t.c, students_t.c
+    rows = await session.execute(
+        select(a.class_id, a.student_id, a.day, a.status, a.note, s.first_name, s.last_name).join(
+            students_t, s.id == a.student_id
+        )
+    )
+    return [dict(r) for r in rows.mappings()]
+
+
 async def list_archives(session: AsyncSession) -> list[dict]:
-    cols = [c for c in archives_t.c if c.name != "pdf"]
+    cols = [c for c in archives_t.c if c.name not in ("pdf", "xlsx")]
+    cols.append(archives_t.c.xlsx.is_not(None).label("has_excel"))
     rows = await session.execute(select(*cols).order_by(archives_t.c.id.desc()))
     return [dict(r) for r in rows.mappings()]
 
 
 async def get_archive(session: AsyncSession, archive_id: int) -> dict | None:
     row = (await session.execute(select(archives_t).where(archives_t.c.id == archive_id))).mappings().first()
-    return dict(row) if row else None
+    return {**row, "has_excel": row["xlsx"] is not None} if row else None

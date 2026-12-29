@@ -29,12 +29,15 @@ from app.schemas.school import (
     SafetyOut,
     SchoolInfoIn,
     SchoolInfoOut,
+    StudentImportIn,
+    StudentImportOut,
     UnlinkedOut,
 )
-from app.services.attendance_xlsx import MAX_BYTES, read_workbook
+from app.services.attendance_xlsx import MAX_BYTES, open_workbook, read_attendance
 from app.services.engine import announcements, imports, people
 from app.services.engine.tx import engine_tx
 from app.services.queries import insights, reports, school
+from app.services.students_xlsx import read_students
 
 router = APIRouter(tags=["school"])
 
@@ -175,8 +178,19 @@ async def preview_import(request: Request, user: PrincipalUser, session: Session
         content += chunk
         if len(content) > MAX_BYTES:
             raise bad_request("FILE_TOO_LARGE", "That file is too large. The limit is 5 MB.")
-    book = await asyncio.to_thread(read_workbook, bytes(content))
-    return ImportPreviewOut.model_validate(await imports.preview(session, book))
+
+    def read():
+        book = open_workbook(bytes(content))
+        return read_attendance(book), read_students(book)
+
+    attendance, students = await asyncio.to_thread(read)
+    if not attendance.tables and students is None:
+        raise bad_request(
+            "NOTHING_TO_IMPORT",
+            "No students were found. A student list needs a heading row with First name and Last name. An attendance "
+            'table needs one with the period ("Period 1" or "All periods") and the dates.',
+        )
+    return ImportPreviewOut.model_validate(await imports.preview(session, attendance, students))
 
 
 @router.post("/admin/import")
@@ -185,3 +199,11 @@ async def run_import(body: ImportIn, user: PrincipalUser) -> ImportResultOut:
     async with engine_tx() as tx:
         result = await imports.run_import(tx, actor(user), body.model_dump()["tables"])
     return ImportResultOut.model_validate(result)
+
+
+@router.post("/admin/import/students")
+async def run_student_import(body: StudentImportIn, user: PrincipalUser) -> StudentImportOut:
+    """Imports the (possibly adjusted) student list. All or nothing, except students reported as skipped."""
+    async with engine_tx() as tx:
+        result = await imports.import_students(tx, actor(user), body.model_dump()["groups"])
+    return StudentImportOut.model_validate(result)

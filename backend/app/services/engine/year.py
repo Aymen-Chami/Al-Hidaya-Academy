@@ -1,7 +1,7 @@
-"""Start a new school year: save the enrollment PDF, then clear the year's data.
+"""Start a new school year: save the enrollment as a PDF and an Excel file, then clear the year's data.
 
 Both happen in one transaction under the engine lock, so nothing can be cleared that isn't in the
-saved PDF, and if the PDF can't be made nothing is cleared.
+saved files, and if a file can't be made nothing is cleared.
 """
 
 from sqlalchemy import delete, insert
@@ -10,8 +10,9 @@ from app.core import clock
 from app.models import archives_t, attendance_t, enrollments_t, waitlist_t
 from app.services.engine.enrollment_log import record_changes
 from app.services.engine.tx import Actor, EngineTx
-from app.services.queries.report import enrollment_report
+from app.services.queries.report import all_marks, enrollment_report
 from app.services.report_pdf import render_enrollment_pdf, report_filename
+from app.services.students_xlsx import render_students_xlsx
 
 
 async def reset_year(tx: EngineTx, actor: Actor) -> int:
@@ -26,6 +27,7 @@ async def reset_year(tx: EngineTx, actor: Actor) -> int:
             .values(
                 filename=report_filename(now),
                 pdf=render_enrollment_pdf(report, now),
+                xlsx=render_students_xlsx(report, await all_marks(tx.session)),
                 student_count=report["student_count"],
                 enrollment_count=report["enrollment_count"],
                 created_by=actor.id,
