@@ -14,7 +14,7 @@ export default function FamilyProgressView({ notify }) {
   const current = picked ?? students.data[0]?.id;
   return (
     <div className="page">
-      <PageHeader eyebrow="Family" icon={TrendingUp} title="Progress" description="Attendance, stars, progress and comments from your child's teachers." />
+      <PageHeader eyebrow="Family" icon={TrendingUp} title="Progress" description="Stars, skills and comments from teachers." />
       {students.data.length === 0 ? (
         <EmptyState icon={Users} title="No children yet">
           Add your child on the My children page first.

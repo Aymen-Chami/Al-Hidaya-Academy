@@ -13,12 +13,12 @@ import UnlinkedChildren from "../components/UnlinkedChildren";
 
 const ROLES = ["family", "teacher", "treasurer", "management", "principal"];
 
-export default function PeopleView({ notify, navigate }) {
+export default function PeopleView({ notify, navigate, params }) {
   const { user } = useAuth();
   const principal = isPrincipal(user);
   const [role, setRole] = useState("all");
   const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(params.has("add"));
   const q = useDebounced(query.trim(), 250);
   const fetcher = useCallback(() => adminApi.users({ role: role === "all" ? undefined : role, q: q || undefined }), [role, q]);
   const res = useResource(fetcher, { interval: 0 });
@@ -29,6 +29,7 @@ export default function PeopleView({ notify, navigate }) {
     {
       key: "name",
       label: "Name",
+      brief: true,
       value: fullName,
       render: (u) => (
         <strong>
@@ -70,6 +71,7 @@ export default function PeopleView({ notify, navigate }) {
     {
       key: "status",
       label: "Status",
+      brief: true,
       value: (u) => (!u.is_active ? 2 : u.activated ? 0 : 1),
       render: (u) =>
         !u.is_active ? (
@@ -175,7 +177,7 @@ export default function PeopleView({ notify, navigate }) {
           Try another name, email or role.
         </EmptyState>
       ) : (
-        <DataTable label="Accounts" columns={columns} rows={res.data} initialSort="name" rowClass={(u) => !u.is_active && "is-inactive"} />
+        <DataTable label="Accounts" columns={columns} rows={res.data} initialSort="name" rowLabel={fullName} rowClass={(u) => !u.is_active && "is-inactive"} />
       )}
     </div>
   );

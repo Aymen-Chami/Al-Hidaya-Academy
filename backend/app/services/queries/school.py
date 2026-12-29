@@ -1,8 +1,9 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import announcements_t, classes_t, enrollments_t, safety_t, students_t, users_t
-from app.models.enums import ACTIVE_STATUSES, Audience, Role
+from app.models import announcements_t, archives_t, classes_t, enrollments_t, safety_t, students_t, users_t
+from app.models.enums import ACTIVE_STATUSES, Audience, EnrollmentStatus, Role
+from app.models.user import teacher_label
 
 
 async def get_safety(session: AsyncSession, student_id: int) -> dict | None:
@@ -120,21 +121,70 @@ def in_audience(audience: Audience):
     return users_t.c.is_active.is_(True) & who
 
 
-async def audience_counts(session: AsyncSession) -> dict[str, int]:
-    return {
-        a.value: (await session.execute(select(func.count()).select_from(users_t).where(in_audience(a)))).scalar_one()
-        for a in Audience
-    }
+def in_class(class_id):
+    """Active accounts with a child approved in this class (an id, or a column to match against)."""
+    child = (
+        select(students_t.c.id)
+        .join(enrollments_t, enrollments_t.c.student_id == students_t.c.id)
+        .where(
+            students_t.c.family_id == users_t.c.id,
+            enrollments_t.c.class_id == class_id,
+            enrollments_t.c.status == EnrollmentStatus.APPROVED,
+        )
+        .correlate(users_t, classes_t)
+    )
+    return users_t.c.is_active.is_(True) & child.exists()
+
+
+async def audience_counts(session: AsyncSession, *, teacher_id: int | None) -> dict:
+    """What someone can post to, and how many people each choice emails. Teachers: only their classes."""
+    count = select(func.count()).select_from(users_t)
+    out: dict = {}
+    if teacher_id is None:
+        for a in Audience:
+            out[a.value] = (await session.execute(count.where(in_audience(a)))).scalar_one()
+    families = count.where(in_class(classes_t.c.id)).correlate(classes_t).scalar_subquery()
+    stmt = select(classes_t.c.id, classes_t.c.name, classes_t.c.period, families.label("families"))
+    if teacher_id is not None:
+        stmt = stmt.where(classes_t.c.teacher_id == teacher_id)
+    rows = await session.execute(stmt.order_by(classes_t.c.period, classes_t.c.sort_order, classes_t.c.id))
+    return {**out, "classes": [dict(r) for r in rows.mappings()]}
 
 
 async def announcements_for(session: AsyncSession, user_id: int, *, is_admin: bool) -> list[dict]:
-    """The latest announcements meant for this person; those who post them see them all."""
-    stmt = select(announcements_t).order_by(announcements_t.c.id.desc()).limit(50)
+    """The latest announcements meant for this person, plus their own; Management and the Principal see
+    them all. Class ones stop showing to families and teachers when a new school year starts, because
+    the class then has different children."""
+    a = announcements_t
+    stmt = (
+        select(
+            a, classes_t.c.name.label("class_name"), users_t.c.first_name, users_t.c.last_name, users_t.c.display_name
+        )
+        .outerjoin(classes_t, classes_t.c.id == a.c.class_id)
+        .outerjoin(users_t, users_t.c.id == a.c.author_id)
+        .order_by(a.c.id.desc())
+        .limit(50)
+    )
     if not is_admin:
-        mine = [
-            a
-            for a in Audience
-            if (await session.execute(select(users_t.c.id).where(users_t.c.id == user_id, in_audience(a)))).first()
-        ]
-        stmt = stmt.where(announcements_t.c.audience.in_(mine))
-    return [dict(r) for r in (await session.execute(stmt)).mappings()]
+        me = select(users_t.c.id).where(users_t.c.id == user_id)
+        mine = [x for x in Audience if (await session.execute(me.where(in_audience(x)))).first()]
+        my_classes = (
+            select(enrollments_t.c.class_id)
+            .join(students_t, students_t.c.id == enrollments_t.c.student_id)
+            .where(students_t.c.family_id == user_id, enrollments_t.c.status == EnrollmentStatus.APPROVED)
+        )
+        last_reset = (await session.execute(select(func.max(archives_t.c.created_at)))).scalar_one()
+        for_class = a.c.class_id.in_(my_classes) | (classes_t.c.teacher_id == user_id) | (a.c.author_id == user_id)
+        if last_reset:
+            for_class &= a.c.created_at > last_reset
+        stmt = stmt.where(or_(a.c.class_id.is_(None) & a.c.audience.in_(mine), a.c.class_id.is_not(None) & for_class))
+    return [
+        {
+            **r,
+            "sender": teacher_label(r["first_name"], r["last_name"], r["display_name"])
+            if r["class_id"] and r["first_name"]
+            else None,
+            "can_edit": is_admin or r["author_id"] == user_id,
+        }
+        for r in (await session.execute(stmt)).mappings()
+    ]

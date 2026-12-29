@@ -146,6 +146,7 @@ function Charges({ label, charges, canChangeAmount, notify, reload }) {
     {
       key: "family",
       label: "Family",
+      brief: true,
       value: (c) => `${c.family.last_name} ${c.family.first_name}`,
       render: (c) => (
         <>
@@ -187,10 +188,11 @@ function Charges({ label, charges, canChangeAmount, notify, reload }) {
             </span>
           )),
     },
-    { key: "left", label: "Still owed", value: (c) => c.balance_cents, render: (c) => c.balance_cents > 0 && <strong>{usd(c.balance_cents)}</strong> },
+    { key: "left", label: "Still owed", brief: true, value: (c) => c.balance_cents, render: (c) => c.balance_cents > 0 && <strong>{usd(c.balance_cents)}</strong> },
     {
       key: "status",
       label: "Status",
+      brief: true,
       value: (c) => ["overdue", "due", "partial", "paid", "waived"].indexOf(c.status),
       render: (c) => <Pill tone={CHARGE_STATUS[c.status].tone}>{CHARGE_STATUS[c.status].label}</Pill>,
     },
@@ -235,7 +237,7 @@ function Charges({ label, charges, canChangeAmount, notify, reload }) {
     );
   };
 
-  return <DataTable label={label} columns={columns} rows={charges} initialSort="family" renderDetail={detail} />;
+  return <DataTable label={label} columns={columns} rows={charges} rowLabel={(c) => fullName(c.family)} initialSort="family" renderDetail={detail} />;
 }
 
 function PaymentForm({ charge, busy, onSubmit }) {
@@ -320,14 +322,16 @@ function Families({ notify }) {
         <DataTable
           label="How each family pays"
           rows={list}
+          rowLabel={fullName}
           initialSort="family"
           columns={[
-            { key: "family", label: "Family", value: (f) => `${f.last_name} ${f.first_name}`, render: (f) => <strong>{fullName(f)}</strong> },
+            { key: "family", label: "Family", brief: true, value: (f) => `${f.last_name} ${f.first_name}`, render: (f) => <strong>{fullName(f)}</strong> },
             { key: "email", label: "Email", value: (f) => f.email, render: (f) => f.email },
             { key: "children", label: "Children", value: (f) => f.children, render: (f) => f.children },
             {
               key: "plan",
               label: "Pays",
+              brief: true,
               value: (f) => f.plan,
               render: (f) => (
                 <select

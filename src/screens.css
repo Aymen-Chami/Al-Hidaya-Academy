@@ -142,8 +142,13 @@
 }
 
 .segmented__option.is-active {
-  background: var(--color-ink);
+  background: var(--color-accent-strong);
   color: #fff;
+}
+
+.segmented__option.is-active .segmented__count {
+  background: #fff;
+  color: var(--color-accent-strong);
 }
 
 .segmented__count {
@@ -2037,6 +2042,10 @@ form.form-row {
   white-space: nowrap;
 }
 
+.table__expand {
+  display: none;
+}
+
 .table__sort {
   display: inline-flex;
   align-items: center;
@@ -2093,9 +2102,41 @@ form.form-row {
   .table thead {
     display: none;
   }
+  /* Closed: name, the brief values and an arrow on one line. */
   .table__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  }
+  .table__row td:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .table__row:not(.is-expanded) .table__more,
+  .table__row:not(.is-expanded) .table__sub,
+  .table__row:not(.is-expanded) td::before {
+    display: none;
+  }
+  .table__row .table__expand {
+    display: block;
+    padding: 0;
+  }
+  .table__row.is-expanded {
+    position: relative;
     display: block;
     padding: var(--space-3) var(--space-4);
+  }
+  .table__row.is-expanded td:first-child {
+    padding-right: 44px;
+  }
+  .table__row.is-expanded .table__expand {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-2);
+  }
+  .is-expanded .table__expand svg {
+    transform: rotate(180deg);
   }
   .table__row td {
     display: flex;
@@ -2395,4 +2436,30 @@ form.form-row {
   justify-content: space-between;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
+}
+
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.announcement__tools {
+  display: flex;
+  gap: var(--space-2);
+}
+
+@media (max-width: 720px) {
+  .app--signed-in .page-header {
+    padding-top: 0;
+    margin-bottom: var(--space-5);
+  }
+  .app--signed-in .page-header__lede {
+    margin-top: var(--space-1);
+    font-size: var(--text-sm);
+  }
+  .app--signed-in .sub-nav {
+    margin-bottom: var(--space-4);
+  }
 }

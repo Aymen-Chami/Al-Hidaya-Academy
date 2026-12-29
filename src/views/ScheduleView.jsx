@@ -20,7 +20,7 @@ export default function ScheduleView({ navigate }) {
         eyebrow="At a glance"
         icon={CalendarRange}
         title="Full schedule"
-        description="Every published class by period, with live seat counts. Children's names are never shown here."
+        description="Every class by period, with open seats."
       />
       {classes.length === 0 ? (
         <EmptyState

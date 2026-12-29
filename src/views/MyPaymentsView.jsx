@@ -14,7 +14,7 @@ export default function MyPaymentsView() {
 
   return (
     <div className="page">
-      <PageHeader eyebrow="Family" icon={CreditCard} title="Payments" description="Your Sunday School tuition. The school records each payment after receiving it." />
+      <PageHeader eyebrow="Family" icon={CreditCard} title="Payments" description="The school records each payment after receiving it." />
       {charges.length === 0 ? (
         <EmptyState icon={CreditCard} title="Nothing to pay right now">
           Tuition appears here once your child's class is approved.

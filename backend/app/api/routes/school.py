@@ -3,15 +3,15 @@
 import asyncio
 
 from fastapi import APIRouter, Request, status
-from sqlalchemy import insert, select
+from sqlalchemy import select
 
 from app.api.deps import AdminUser, CanTeachUser, CurrentUser, PrincipalUser, SessionDep, actor
-from app.core import clock
 from app.core.errors import bad_request, not_found
-from app.models import announcements_t, students_t, users_t
+from app.models import students_t
 from app.models.enums import ADMIN_ROLES
 from app.schemas.communication import CreatedOut
 from app.schemas.school import (
+    AnnouncementEditIn,
     AnnouncementIn,
     AnnouncementOut,
     AudienceCountsOut,
@@ -27,7 +27,7 @@ from app.schemas.school import (
     UnlinkedOut,
 )
 from app.services.attendance_xlsx import MAX_BYTES, read_workbook
-from app.services.engine import imports, people
+from app.services.engine import announcements, imports, people
 from app.services.engine.tx import engine_tx
 from app.services.queries import school
 
@@ -98,31 +98,30 @@ async def list_announcements(user: CurrentUser, session: SessionDep) -> list[Ann
 
 
 @router.get("/announcements/audiences")
-async def count_audiences(user: AdminUser, session: SessionDep) -> AudienceCountsOut:
-    """How many people each choice would email."""
-    return AudienceCountsOut.model_validate(await school.audience_counts(session))
+async def count_audiences(user: CanTeachUser, session: SessionDep) -> AudienceCountsOut:
+    """Who this person can write to, and how many people each choice would email."""
+    teacher_id = None if user.role in ADMIN_ROLES else user.id
+    return AudienceCountsOut.model_validate(await school.audience_counts(session, teacher_id=teacher_id))
 
 
 @router.post("/announcements", status_code=status.HTTP_201_CREATED)
-async def post_announcement(body: AnnouncementIn, user: AdminUser) -> CreatedOut:
-    """Shows it in the app and emails everyone it's for. It can't be taken back."""
+async def post_announcement(body: AnnouncementIn, user: CanTeachUser) -> CreatedOut:
+    """Shows it in the app and emails everyone it's for. Teachers can write to their own classes only."""
     async with engine_tx() as tx:
-        values = {**body.model_dump(), "author_id": user.id, "created_at": clock.utcnow()}
-        stmt = insert(announcements_t).values(**values).returning(announcements_t.c.id)
-        announcement_id = (await tx.session.execute(stmt)).scalar_one()
-        people_for = select(users_t.c.email).where(school.in_audience(body.audience))
-        emails = (await tx.session.execute(people_for)).scalars().all()
-        for email in emails:
-            tx.email(email, "announcement", title=body.title, body=body.body)
-        tx.audit(
-            actor(user),
-            "announcement.posted",
-            "announcement",
-            announcement_id,
-            audience=body.audience.value,
-            emailed=len(emails),
-        )
-    return CreatedOut(id=announcement_id)
+        return CreatedOut(id=await announcements.post(tx, actor(user), **body.model_dump()))
+
+
+@router.put("/announcements/{announcement_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def edit_announcement(announcement_id: int, body: AnnouncementEditIn, user: CanTeachUser) -> None:
+    """Corrects what the app shows. Nothing is emailed again."""
+    async with engine_tx() as tx:
+        await announcements.edit(tx, actor(user), announcement_id, **body.model_dump())
+
+
+@router.delete("/announcements/{announcement_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_announcement(announcement_id: int, user: CanTeachUser) -> None:
+    async with engine_tx() as tx:
+        await announcements.remove(tx, actor(user), announcement_id)
 
 
 # ---------------------------------------------------------------- Excel import

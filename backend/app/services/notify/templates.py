@@ -135,7 +135,10 @@ def _weekly_newsletter(p: dict[str, Any]) -> tuple[str, str]:
 
 
 def _announcement(p: dict[str, Any]) -> tuple[str, str]:
-    return (f"{p['title']} (Al Hidayah Academy)", p["body"] + SIGNATURE)
+    if "class_name" not in p:
+        return (f"{p['title']} (Al Hidayah Academy)", p["body"] + SIGNATURE)
+    note = f"\n\nSent by {p['sender']} to the families of {p['class_name']}. To answer, send a message in the app."
+    return (f"{p['title']} ({p['class_name']}, Al Hidayah Academy)", p["body"] + note + SIGNATURE)
 
 
 def _removal_decided(p: dict[str, Any]) -> tuple[str, str]:

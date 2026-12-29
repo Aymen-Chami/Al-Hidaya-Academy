@@ -231,7 +231,7 @@ async def test_announcements_reach_only_their_audience(app):
     await f.create_user(is_active=False)
     principal = await f.create_user(Role.PRINCIPAL)
     async with await f.login(app, principal) as c:
-        assert (await c.get(f"{V1}/announcements/audiences")).json() == {"families": 1, "staff": 2, "everyone": 3}
+        assert (await c.get(f"{V1}/announcements/audiences")).json()["everyone"] == 3
         for audience in ("families", "staff"):
             body = {"title": f"For {audience}", "body": "No school this Sunday.", "audience": audience}
             assert (await c.post(f"{V1}/announcements", json=body)).status_code == 201
@@ -240,6 +240,69 @@ async def test_announcements_reach_only_their_audience(app):
     for user, expected in ((fam, ["For families"]), (teacher, ["For staff"]), (childless, [])):
         async with await f.login(app, user) as c:
             assert [a["title"] for a in (await c.get(f"{V1}/announcements")).json()] == expected
+
+
+async def approve_all(app, principal):
+    async with await f.login(app, principal) as c:
+        for e in (await c.get(f"{V1}/admin/enrollments?status=pending")).json():
+            assert (await c.post(f"{V1}/admin/enrollments/{e['id']}/approve")).status_code < 300
+
+
+async def titles(app, user):
+    async with await f.login(app, user) as c:
+        return [a["title"] for a in (await c.get(f"{V1}/announcements")).json()]
+
+
+async def test_a_teacher_writes_only_to_the_families_of_their_own_class(app):
+    teacher, cls, fam, _ = await taught_child()
+    other_teacher, other_cls, other_fam, _ = await taught_child()
+    principal = await f.create_user(Role.PRINCIPAL)
+    await approve_all(app, principal)
+    late_fam, late_kid = await f.create_child()
+    await f.sign_up(late_fam, late_kid, cls)  # not approved yet
+    text = {"title": "Bring your Qur'an", "body": "This Sunday."}
+    async with await f.login(app, teacher) as c:
+        choices = (await c.get(f"{V1}/announcements/audiences")).json()
+        assert choices["everyone"] is None
+        assert [(x["id"], x["families"]) for x in choices["classes"]] == [(cls, 1)]
+        assert (await c.post(f"{V1}/announcements", json={**text, "class_id": cls})).status_code == 201
+        assert (await c.post(f"{V1}/announcements", json={**text, "class_id": other_cls})).status_code == 404
+        assert (await c.post(f"{V1}/announcements", json={**text, "audience": "families"})).status_code == 403
+        both = {**text, "class_id": cls, "audience": "everyone"}
+        assert (await c.post(f"{V1}/announcements", json=both)).status_code == 422
+        assert (await c.post(f"{V1}/announcements", json=text)).status_code == 422
+    assert [m["to_email"] for m in await f.outbox("announcement")] == [fam.email]
+    for user in (fam, teacher, principal):
+        assert await titles(app, user) == [text["title"]]
+    for user in (other_fam, other_teacher, late_fam):
+        assert await titles(app, user) == []
+
+    # A new school year: next year's families don't see last year's class announcements.
+    async with await f.login(app, principal) as c:
+        assert (await c.post(f"{V1}/admin/year-reset", json={"confirm": True})).status_code < 300
+    await f.sign_up(late_fam, late_kid, cls)
+    await approve_all(app, principal)
+    assert await titles(app, late_fam) == [] and await titles(app, principal) == [text["title"]]
+
+
+async def test_announcements_are_corrected_or_removed_by_their_author_or_staff(app):
+    teacher, cls, _, _ = await taught_child()
+    other = await f.create_user(Role.TEACHER)
+    principal = await f.create_user(Role.PRINCIPAL)
+    await approve_all(app, principal)
+    async with await f.login(app, teacher) as c:
+        made = await c.post(f"{V1}/announcements", json={"title": "Quiz", "body": "Monday", "class_id": cls})
+        url = f"{V1}/announcements/{made.json()['id']}"
+        async with await f.login(app, other) as x:
+            assert (await x.put(url, json={"title": "Hi", "body": "Hi"})).status_code == 404
+            assert (await x.delete(url)).status_code == 404
+        assert (await c.put(url, json={"title": "Quiz", "body": "Sunday"})).status_code == 204
+        (shown,) = (await c.get(f"{V1}/announcements")).json()
+        assert shown["body"] == "Sunday" and shown["updated_at"] and shown["can_edit"]
+    assert len(await f.outbox("announcement")) == 1  # a correction isn't emailed
+    async with await f.login(app, principal) as c:
+        assert (await c.delete(url)).status_code == 204
+    assert await titles(app, teacher) == []
 
 
 # ---------------------------------------------------------------- staff logins and the treasurer

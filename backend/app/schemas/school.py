@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from app.models.enums import AttendanceStatus, Audience, Period
 from app.schemas.common import Name, Schema
@@ -79,10 +79,22 @@ class FamilyRef(Schema):
     email: str
 
 
-class AnnouncementIn(Schema):
+class AnnouncementEditIn(Schema):
     title: Required120
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
-    audience: Audience
+
+
+class AnnouncementIn(AnnouncementEditIn):
+    """For an audience, or for the families of one class."""
+
+    audience: Audience | None = None
+    class_id: int | None = None
+
+    @model_validator(mode="after")
+    def one_target(self) -> "AnnouncementIn":
+        if (self.audience is None) == (self.class_id is None):
+            raise ValueError("Choose an audience or a class")
+        return self
 
 
 class AnnouncementOut(Schema):
@@ -90,13 +102,27 @@ class AnnouncementOut(Schema):
     title: str
     body: str
     audience: Audience
+    class_name: str | None
+    sender: str | None  # the teacher or staff member, for class announcements
+    can_edit: bool
     created_at: datetime
+    updated_at: datetime | None
+
+
+class AudienceClassOut(Schema):
+    id: int
+    name: str
+    period: Period
+    families: int
 
 
 class AudienceCountsOut(Schema):
-    families: int
-    staff: int
-    everyone: int
+    """How many people each choice emails. Teachers get only their classes."""
+
+    families: int | None = None
+    staff: int | None = None
+    everyone: int | None = None
+    classes: list[AudienceClassOut]
 
 
 class ImportStudent(Schema):

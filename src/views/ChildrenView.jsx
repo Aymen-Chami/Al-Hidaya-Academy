@@ -1,7 +1,7 @@
 // A family's dashboard: each child, their class requests with approval status, and their
 // waitlist places. Backed by GET /me/overview (polled, so approvals show up on their own).
 import { useState } from "react";
-import { ArrowRight, BookOpen, Check, Hourglass, Pencil, Trash2, Users, X } from "lucide-react";
+import { ArrowRight, Check, Hourglass, Pencil, Trash2, Users, X } from "lucide-react";
 import { familyApi } from "../api/endpoints";
 import { ActionButton, ConfirmStrip, CrownBadge, AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, PeriodMedallion, Pill, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
@@ -26,13 +26,7 @@ export default function ChildrenView({ notify, navigate }) {
         eyebrow="Family"
         icon={Users}
         title="My children"
-        description="Open a line to see more. Class requests stay pending until the Principal approves them, and you'll get an email either way."
-        actions={
-          <button type="button" className="btn btn--primary" onClick={() => navigate("signup-sheet")}>
-            <BookOpen size={16} aria-hidden="true" />
-            Sign-up sheet
-          </button>
-        }
+        description="Tap a line to see more."
       />
 
       {students.length === 0 ? (

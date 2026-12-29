@@ -105,5 +105,8 @@ class Announcement(Base):
     title: Mapped[str] = mapped_column(String(120))
     body: Mapped[str] = mapped_column(Text)
     audience: Mapped[Audience] = mapped_column(db_enum(Audience, "announcement_audience"))
+    # Set: only for the families of this class. Deleted with it, or it would read as school-wide.
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("classes.id", ondelete="CASCADE"))
     author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime | None]

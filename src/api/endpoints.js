@@ -154,7 +154,10 @@ export const safetyApi = {
 export const announcementsApi = {
   list: () => request("/announcements"),
   audiences: () => request("/announcements/audiences"),
+  // { title, body } plus either audience (staff only) or class_id
   post: (fields) => post("/announcements", fields),
+  edit: (id, fields) => put(`/announcements/${id}`, fields),
+  remove: (id) => del(`/announcements/${id}`),
 };
 
 // Children waiting for a decision, and children without a parent account.

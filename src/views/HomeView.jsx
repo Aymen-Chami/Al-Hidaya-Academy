@@ -1,7 +1,7 @@
 // The first page after logging in: what needs attention, for each role. Everything here links to
 // the page where it's dealt with.
 import { useCallback } from "react";
-import { BookOpen, CalendarCheck, ChevronRight, CircleCheck, ClipboardCheck, CreditCard, HeartPulse, House, MessageCircle, Newspaper, Star, UserPlus, Users } from "lucide-react";
+import { BookOpen, CalendarCheck, ChevronRight, CircleCheck, ClipboardCheck, CreditCard, HeartPulse, House, Megaphone, MessageCircle, Newspaper, Star, UserPlus, Users } from "lucide-react";
 import { announcementsApi, attendanceApi, childrenAdminApi, familyApi, messagesApi, progressApi, safetyApi, tuitionApi } from "../api/endpoints";
 import { isAdmin, isPrincipal, isTeacher, useAuth } from "../auth/context";
 import { AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
@@ -79,7 +79,7 @@ function LatestAnnouncement({ navigate }) {
         <>
           <p className="rows__title section-gap--sm">{latest.title}</p>
           <p className="prewrap clamp">{latest.body}</p>
-          <p className="muted">{formatDate(latest.created_at)}</p>
+          <p className="muted">{[latest.class_name, formatDate(latest.created_at)].filter(Boolean).join(" · ")}</p>
         </>
       ) : (
         <p className="muted section-gap--sm">{list.loading ? "Loading…" : list.error ? "Couldn't load announcements." : "Nothing yet."}</p>
@@ -123,6 +123,26 @@ function AdminHome({ user, navigate, alerts }) {
       <Tasks tasks={tasks} ready={ready} navigate={navigate} />
       <SundayAttendance classes={classes} day={day} navigate={navigate} />
       <LatestAnnouncement navigate={navigate} />
+      <section className="panel home-grid__wide" aria-labelledby="shortcuts-title">
+        <h2 id="shortcuts-title" className="panel__title">
+          Shortcuts
+        </h2>
+        <div className="shortcuts">
+          {[
+            { icon: Megaphone, text: "New announcement", to: "announcements?new" },
+            principal && { icon: CreditCard, text: "Record payment", to: "payments" },
+            principal && { icon: UserPlus, text: "Add account", to: "people?add" },
+            { icon: CalendarCheck, text: "Take attendance", to: "attendance" },
+          ]
+            .filter(Boolean)
+            .map((s) => (
+              <button key={s.to} type="button" className="btn btn--ghost" onClick={() => navigate(s.to)}>
+                <s.icon size={18} aria-hidden="true" />
+                {s.text}
+              </button>
+            ))}
+        </div>
+      </section>
     </div>
   );
 }
