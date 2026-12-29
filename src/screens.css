@@ -3109,3 +3109,22 @@ form.form-row {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
   gap: var(--grid-gap);
 }
+
+.attendance-row__reason {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.attendance-row__reason .input {
+  flex: 1;
+  max-width: 420px;
+}
+
+.reason-all {
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}

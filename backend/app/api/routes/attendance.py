@@ -46,7 +46,9 @@ async def get_attendance_sheet(class_id: int, user: CanTeachUser, session: Sessi
 async def save_attendance(class_id: int, day: date, body: AttendanceSaveIn, user: CanTeachUser) -> None:
     """Sets the given students' marks for one day; a null status clears the mark."""
     async with engine_tx() as tx:
-        await save_marks(tx, actor(user), class_id, day, {m.student_id: m.status for m in body.marks})
+        marks = {m.student_id: m.status for m in body.marks}
+        notes = {m.student_id: m.note for m in body.marks if m.note}
+        await save_marks(tx, actor(user), class_id, day, marks, notes)
 
 
 @router.get("/attendance/report.pdf")

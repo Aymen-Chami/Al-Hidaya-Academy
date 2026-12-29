@@ -129,3 +129,9 @@ def _class_grid(pdf: SchoolPDF, cls: dict) -> None:
                 if last:
                     for value in _totals(count_marks(list(s["marks"].values()))):
                         row.cell(value)
+    if cls["notes"]:
+        pdf.ln(2)
+        for (day, note), names in sorted(cls["notes"].items()):
+            pdf.set_font("DejaVu", size=8)
+            pdf.multi_cell(0, 4.4, f"{day:%b} {day.day}, other: {note} ({', '.join(sorted(names))})", align="L")
+            pdf.ln(0.5)

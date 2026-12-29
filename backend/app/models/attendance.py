@@ -1,6 +1,16 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, ForeignKey, Identity, Index, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    Index,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -17,11 +27,13 @@ class AttendanceRecord(Base):
     class_id: Mapped[int] = mapped_column(ForeignKey("classes.id", ondelete="CASCADE"))
     day: Mapped[date]
     status: Mapped[AttendanceStatus] = mapped_column(db_enum(AttendanceStatus, "attendance_status"))
+    note: Mapped[str | None] = mapped_column(String(100))  # why "Other": sick, travel, snow… Staff only.
     marked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (
         UniqueConstraint("student_id", "class_id", "day"),
+        CheckConstraint("note IS NULL OR status = 'other'", name="note_only_on_other"),
         Index("ix_attendance_records_class_day", "class_id", "day"),
     )
 

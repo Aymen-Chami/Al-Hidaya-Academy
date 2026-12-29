@@ -1,7 +1,7 @@
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, StringConstraints, model_validator
 
 from app.models.enums import AttendanceStatus, EnrollmentStatus, Period
 from app.schemas.common import Schema, TeacherRef
@@ -27,6 +27,7 @@ class AttendanceMarkOut(Schema):
     student_id: int
     day: date
     status: AttendanceStatus
+    note: str | None
 
 
 class AttendanceSheetOut(Schema):
@@ -40,6 +41,13 @@ class AttendanceSheetOut(Schema):
 class AttendanceMarkIn(Schema):
     student_id: int
     status: AttendanceStatus | None  # null clears the mark
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None  # "Other" only
+
+    @model_validator(mode="after")
+    def _note_belongs_to_other(self) -> Self:
+        if self.note and self.status != AttendanceStatus.OTHER:
+            raise ValueError("Only Other can have a note")
+        return self
 
 
 class AttendanceSaveIn(Schema):

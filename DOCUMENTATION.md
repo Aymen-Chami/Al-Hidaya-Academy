@@ -142,6 +142,9 @@ without a refresh.
 - Marks are On time, Tardy, Absent or Other. Every change saves immediately.
 - Parents see their own children's On time, Tardy and Absent marks under **My children**, read-only.
   Other (for example, no class that day) is shown to staff only.
+- **Other** has a short reason (up to 100 characters: sick, travel, snow). Marking the rest of the class as
+  Other asks for one reason for all of them. Only staff and the class's teacher see it, and it's listed in the
+  quarterly report. Other doesn't count in the attendance rate and never emails the parent.
 - Any child holding a seat (Pending or Approved) can be marked. Future dates are refused.
 
 ### Child safety

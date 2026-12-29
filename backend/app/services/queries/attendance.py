@@ -89,7 +89,7 @@ async def attendance_sheet(session: AsyncSession, class_id: int, *, teacher_id: 
     records = (
         (
             await session.execute(
-                select(attendance_t.c.student_id, attendance_t.c.day, attendance_t.c.status)
+                select(attendance_t.c.student_id, attendance_t.c.day, attendance_t.c.status, attendance_t.c.note)
                 .where(
                     attendance_t.c.class_id == class_id,
                     attendance_t.c.student_id.in_([s["student_id"] for s in students]),
@@ -149,6 +149,7 @@ async def attendance_report(
             "teacher": c["teacher"]["label"] if c["teacher"] else None,
             "days": set(),
             "students": {},
+            "notes": {},  # (day, why) -> names, for students marked Other
         }
         for c in classes
     }
@@ -166,7 +167,7 @@ async def attendance_report(
             "marks": {},
         }
     records = await session.execute(
-        select(attendance_t.c.class_id, attendance_t.c.day, attendance_t.c.status, *names)
+        select(attendance_t.c.class_id, attendance_t.c.day, attendance_t.c.status, attendance_t.c.note, *names)
         .join(students_t, students_t.c.id == attendance_t.c.student_id)
         .where(attendance_t.c.class_id.in_(out), attendance_t.c.day.between(start, end))
     )
@@ -177,6 +178,8 @@ async def attendance_report(
             r.student_id, {"first_name": r.first_name, "last_name": r.last_name, "left": True, "marks": {}}
         )
         student["marks"][r.day] = r.status
+        if r.note:
+            cls["notes"].setdefault((r.day, r.note), []).append(f"{r.first_name} {r.last_name}")
     for cls in out.values():
         cls["days"] = sorted(cls["days"])
         cls["students"] = sorted(cls["students"].values(), key=lambda s: (s["last_name"], s["first_name"]))

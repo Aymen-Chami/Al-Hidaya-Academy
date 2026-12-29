@@ -32,7 +32,9 @@ async def test_teacher_marks_changes_and_clears_attendance(app):
         for status in ("on_time", "tardy", "absent", "other"):
             r = await c.put(f"{url}/days/{DAY}", json=marks(**{f"s{kid}": status}))
             assert r.status_code == 204
-            assert (await c.get(url)).json()["records"] == [{"student_id": kid, "day": DAY, "status": status}]
+            assert (await c.get(url)).json()["records"] == [
+                {"student_id": kid, "day": DAY, "status": status, "note": None}
+            ]
         await c.put(f"{url}/days/{DAY}", json=marks(**{f"s{kid}": None}))
         assert (await c.get(url)).json()["records"] == []
 
@@ -87,6 +89,24 @@ async def test_students_outside_the_class_and_future_days_are_refused(app):
         assert (await c.get(url)).json()["records"] == []  # all or nothing
         r = await c.put(f"{url}/days/{future}", json=marks(**{f"s{kid}": "on_time"}))
         assert r.json()["error"]["code"] == "FUTURE_DATE"
+
+
+async def test_other_can_say_why_and_only_staff_see_it(app):
+    teacher, cls, fam, kid = await setup_class()
+    url = f"{V1}/attendance/classes/{cls}"
+
+    async def put(c, **mark):
+        return await c.put(f"{url}/days/{DAY}", json={"marks": [{"student_id": kid, **mark}]})
+
+    async with await f.login(app, teacher) as c:
+        assert (await put(c, status="other", note="  Travel ")).status_code == 204
+        assert (await c.get(url)).json()["records"][0]["note"] == "Travel"
+        assert (await put(c, status="absent", note="Travel")).status_code == 422
+        assert (await put(c, status="other", note="x" * 101)).status_code == 422
+        async with await f.login(app, fam) as parent:
+            assert (await parent.get(f"{V1}/me/attendance")).json() == []
+        assert (await put(c, status="on_time")).status_code == 204  # the note goes with the mark
+        assert (await c.get(url)).json()["records"][0]["note"] is None
 
 
 async def test_parents_see_only_their_children_and_cannot_edit(app):

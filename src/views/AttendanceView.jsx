@@ -13,6 +13,7 @@ import { ClassSafety, SafetyDetails } from "../components/SafetyInfo";
 import { cx } from "../lib/cx";
 
 const STATUSES = Object.keys(ATTENDANCE);
+const REASON_HINT = "Reason: sick, travel, snow…";
 const VIEWS = [
   { value: "day", label: "One day" },
   { value: "sheet", label: "Full sheet" },
@@ -237,6 +238,16 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
     const key = `${studentId}|${d}`;
     return (key in saving ? saving[key] : marks[key]) ?? null;
   };
+  const notes = Object.fromEntries((sheet.data?.records ?? []).map((r) => [`${r.student_id}|${r.day}`, r.note]));
+  const noteOf = (studentId, d) => notes[`${studentId}|${d}`] ?? "";
+
+  // Why a student is marked Other. Resolves to true once it's saved.
+  const saveNote = (studentId, d, note) =>
+    run(`note:${studentId}|${d}`, async () => {
+      await attendanceApi.save(cls.id, d, [{ student_id: studentId, status: "other", note: note || null }]);
+      await sheet.reload();
+      return true;
+    });
 
   const save = (d, changes) => {
     const keys = changes.map((c) => `${c.student_id}|${d}`);
@@ -253,7 +264,7 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
 
   const students = sheet.data?.students ?? [];
   const safetyOf = Object.fromEntries((safetyList.data ?? []).map((c) => [c.student_id, c.safety]));
-  const props = { students, markOf, save, savingKeys: saving };
+  const props = { students, markOf, noteOf, save, savingKeys: saving };
 
   return (
     <div className="page">
@@ -272,10 +283,10 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
       {safetyList.error && !safetyList.data && !safety && (
         <p className="notice notice--danger" role="alert">
           <span>
-          Allergies couldn't be loaded, so none are shown below.{" "}
-          <button type="button" className="btn btn--link" onClick={safetyList.reload}>
-            Try again
-          </button>
+            Allergies couldn't be loaded, so none are shown below.{" "}
+            <button type="button" className="btn btn--link" onClick={safetyList.reload}>
+              Try again
+            </button>
           </span>
         </p>
       )}
@@ -293,7 +304,7 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
           Students appear here as soon as they're signed up.
         </EmptyState>
       ) : view === "day" ? (
-        <DayView {...props} day={day} safetyOf={safetyOf} />
+        <DayView {...props} key={day} day={day} safetyOf={safetyOf} saveNote={saveNote} />
       ) : (
         <SheetView {...props} days={[...new Set([...sheet.data.records.map((r) => r.day), day])].sort()} />
       )}
@@ -301,10 +312,12 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
   );
 }
 
-function DayView({ students, markOf, save, savingKeys, day, safetyOf }) {
+function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, safetyOf }) {
+  const [reasonForAll, setReasonForAll] = useState(null); // text while marking the rest as Other
+  const [justOther, setJustOther] = useState(null); // the child whose reason field gets the cursor
   const [noteFor, setNoteFor] = useState(null); // the child whose medical note is open
   const unmarked = students.filter((s) => !markOf(s.student_id, day));
-  const markRest = (status) => save(day, unmarked.map((s) => ({ student_id: s.student_id, status })));
+  const markRest = (status, note = null) => save(day, unmarked.map((s) => ({ student_id: s.student_id, status, note })));
   const everyone = unmarked.length === students.length;
   return (
     <section className="panel" aria-labelledby="attendance-day">
@@ -321,7 +334,7 @@ function DayView({ students, markOf, save, savingKeys, day, safetyOf }) {
               <CheckCheck size={18} aria-hidden="true" />
               {everyone ? "Mark everyone on time" : `Mark the other ${unmarked.length} on time`}
             </button>
-            <select className="input" aria-label="Mark everyone who isn't marked yet as something else" value="" onChange={(e) => markRest(e.target.value)}>
+            <select className="input" aria-label="Mark everyone who isn't marked yet as something else" value="" onChange={(e) => (e.target.value === "other" ? setReasonForAll("") : markRest(e.target.value))}>
               <option value="" disabled>
                 Or as…
               </option>
@@ -334,6 +347,28 @@ function DayView({ students, markOf, save, savingKeys, day, safetyOf }) {
           </div>
         )}
       </div>
+      {reasonForAll !== null && unmarked.length > 0 && (
+        <form
+          className="reason-all"
+          onSubmit={(e) => {
+            e.preventDefault();
+            markRest("other", reasonForAll.trim() || null);
+            setReasonForAll(null);
+          }}
+        >
+          <Field label={`Why? This goes on ${everyone ? "everyone" : `the other ${unmarked.length}`}.`} optional>
+            <input className="input" value={reasonForAll} maxLength={100} placeholder={REASON_HINT} onChange={(e) => setReasonForAll(e.target.value)} autoFocus />
+          </Field>
+          <div className="inline-form">
+            <button type="submit" className="btn btn--primary">
+              Mark {unmarked.length} as Other
+            </button>
+            <button type="button" className="btn btn--ghost" onClick={() => setReasonForAll(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
       {everyone && <p className="attendance-hint">Mark everyone on time, then change only the children who were late or absent.</p>}
       <ul className="attendance-list">
         {students.map((s) => {
@@ -366,12 +401,18 @@ function DayView({ students, markOf, save, savingKeys, day, safetyOf }) {
                     aria-pressed={mark === status}
                     disabled={`${s.student_id}|${day}` in savingKeys}
                     title={mark === status ? "Press again to clear" : undefined}
-                    onClick={() => save(day, [{ student_id: s.student_id, status: mark === status ? null : status }])}
+                    onClick={() => {
+                      setJustOther(status === "other" && mark !== status ? s.student_id : null);
+                      save(day, [{ student_id: s.student_id, status: mark === status ? null : status }]);
+                    }}
                   >
                     {ATTENDANCE[status].label}
                   </button>
                 ))}
               </span>
+              {mark === "other" && (
+                <ReasonField name={fullName(s)} saved={noteOf(s.student_id, day)} focus={justOther === s.student_id} onSave={(note) => saveNote(s.student_id, day, note)} />
+              )}
               {noteOpen && safety && (
                 <div className="attendance-row__note">
                   <SafetyDetails s={safety} />
@@ -385,7 +426,40 @@ function DayView({ students, markOf, save, savingKeys, day, safetyOf }) {
   );
 }
 
-function SheetView({ students, markOf, save, savingKeys, days }) {
+// A short reason beside an Other mark. Saves when you leave the field or press Enter.
+function ReasonField({ name, saved, focus, onSave }) {
+  const [draft, setDraft] = useState(null); // null = showing what's saved
+  const [savedNow, setSavedNow] = useState(false);
+  const commit = async () => {
+    const note = draft?.trim();
+    if (draft === null || note === saved) return setDraft(null);
+    if (await onSave(note)) {
+      setDraft(null);
+      setSavedNow(true);
+    }
+    return undefined;
+  };
+  return (
+    <span className="attendance-row__reason">
+      <input
+        className="input input--sm"
+        aria-label={`Why ${name} is marked Other`}
+        placeholder={REASON_HINT}
+        maxLength={100}
+        value={draft ?? saved}
+        autoFocus={focus}
+        onChange={(e) => (setDraft(e.target.value), setSavedNow(false))}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      <span className="muted" role="status">
+        {savedNow && "Saved"}
+      </span>
+    </span>
+  );
+}
+
+function SheetView({ students, markOf, noteOf, save, savingKeys, days }) {
   return (
     <>
       <p className="attendance-hint">To add a date, choose it above. It joins the sheet when you mark the first student.</p>
@@ -416,7 +490,8 @@ function SheetView({ students, markOf, save, savingKeys, days }) {
                     <td key={d}>
                       <select
                         className={cx("attendance-cell", mark && `is-${mark}`)}
-                        aria-label={`${fullName(s)}, ${formatDay(d)}`}
+                        aria-label={[fullName(s), formatDay(d), noteOf(s.student_id, d)].filter(Boolean).join(", ")}
+                        title={noteOf(s.student_id, d) || undefined}
                         value={mark ?? ""}
                         disabled={`${s.student_id}|${d}` in savingKeys}
                         onChange={(e) => save(d, [{ student_id: s.student_id, status: e.target.value || null }])}

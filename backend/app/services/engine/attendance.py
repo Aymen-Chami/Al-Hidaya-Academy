@@ -20,9 +20,15 @@ def absence_key(student_id: int, day: date) -> str:
 
 
 async def save_marks(
-    tx: EngineTx, actor: Actor, class_id: int, day: date, marks: dict[int, AttendanceStatus | None]
+    tx: EngineTx,
+    actor: Actor,
+    class_id: int,
+    day: date,
+    marks: dict[int, AttendanceStatus | None],
+    notes: dict[int, str] | None = None,
 ) -> None:
-    """Sets (or, with None, clears) the mark of each given student. All or nothing."""
+    """Sets (or, with None, clears) the mark of each given student. All or nothing. `notes` say why a
+    student is marked Other; saving without one removes it. Notes stay out of the audit log."""
     cls = await q.require_class(tx, class_id)
     if actor.role not in ADMIN_ROLES and cls["teacher_id"] != actor.id:
         raise not_found("Class")
@@ -56,6 +62,7 @@ async def save_marks(
             "class_id": class_id,
             "day": day,
             "status": status,
+            "note": (notes or {}).get(sid),
             "marked_by": actor.id,
             "updated_at": now,
         }
@@ -67,7 +74,7 @@ async def save_marks(
         await tx.session.execute(
             stmt.on_conflict_do_update(
                 index_elements=["student_id", "class_id", "day"],
-                set_={k: stmt.excluded[k] for k in ("status", "marked_by", "updated_at")},
+                set_={k: stmt.excluded[k] for k in ("status", "note", "marked_by", "updated_at")},
             )
         )
     tx.audit(
