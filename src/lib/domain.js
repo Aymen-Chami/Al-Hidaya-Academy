@@ -78,3 +78,44 @@ export function formatDate(iso) {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
+
+export function formatDateTime(iso) {
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+// The whole school year (September to August) around a day.
+export function schoolYear(day) {
+  const quarters = schoolQuarters(day);
+  return { label: "Whole year", from: quarters[0].from, to: quarters[3].to };
+}
+
+export const usd = (cents) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+// "$1,250.50" or "50" -> cents; null when it isn't an amount.
+export function parseUsd(text) {
+  const clean = String(text).replace(/[$,\s]/g, "");
+  return /^\d+(\.\d{1,2})?$/.test(clean) ? Math.round(Number(clean) * 100) : null;
+}
+
+export const PAYMENT_METHODS = { cash: "Cash", zelle: "Zelle", paypal: "PayPal", card: "Card", check: "Check", other: "Other" };
+
+export const CHARGE_STATUS = {
+  paid: { label: "Paid", tone: "success" },
+  partial: { label: "Part paid", tone: "warning" },
+  due: { label: "Not paid", tone: "warning" },
+  overdue: { label: "Overdue", tone: "danger" },
+  waived: { label: "Waived", tone: "neutral" },
+};
+
+// Skill levels, 1 to 4 (the PDF report uses the same words).
+export const LEVELS = { 1: "Starting", 2: "Developing", 3: "On track", 4: "Mastered" };
+export const STAR_REASONS = { behavior: "Behavior", classwork: "Class work" };
+export const STARS_PER_POINT = 5;
+
+// 0.4 -> "under 1 hour", 5.2 -> "5 hours", 60 -> "3 days"
+export function formatHours(hours) {
+  if (hours == null) return "–";
+  if (hours < 1) return "under 1 hour";
+  if (hours < 48) return plural(Math.round(hours), "hour");
+  return plural(Math.round(hours / 24), "day");
+}

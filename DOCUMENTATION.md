@@ -121,6 +121,40 @@ without a refresh.
   Other (for example, no class that day) is shown to staff only.
 - Any child holding a seat (Pending or Approved) can be marked. Future dates are refused.
 
+### Tuition
+
+- The Principal sets the monthly and quarterly fee, sibling discount, due day and billed months, and
+  chooses monthly or quarterly per family (monthly by default). Only the Principal sees Payments.
+- Charges are created 14 days before they're due for families with an approved child, starting with the
+  month the first child was approved. If that month's due day has passed, they get 7 days.
+- Current charges follow fee and enrollment changes until someone pays toward them or edits them.
+- A quarter finishes on the plan it began with once anything in it is paid, so nobody is billed twice.
+- Payments (cash, Zelle, PayPal, card, check, other) are recorded by hand. The app never moves money.
+- Unpaid charges get two emails: some days before the due date, and on it.
+- The yearly reset keeps all charges and payments.
+
+### Progress, stars and points
+
+- Teachers list what a class works on, then set a level per student: Starting, Developing, On track,
+  Mastered. Each change is kept, so the report shows where a child started.
+- 1 to 5 stars at a time, for behavior or class work. Every 5 stars in total make 1 point. Points are
+  shared across a child's classes, and spent points are deducted.
+- The student report (screen and PDF) shows attendance, stars, points, levels and comments. Parents see
+  their own children's, staff everyone's, and teachers only the part from their own classes.
+- The yearly reset keeps stars, points, levels and comments.
+
+### Messages, newsletter and answers
+
+- Parents write to their children's teachers or ask the Principal. The other side gets an email.
+- The Principal can read every teacher conversation and sees each teacher's usual response time and
+  unanswered messages. The Messages page tells parents and teachers this.
+- Teachers write a newsletter per class and Sunday. On Tuesday at 9 am school time, teachers who owe
+  one get one email. A Sunday counts only if attendance was taken; a class marked Other owes nothing.
+- **Ask** answers from the Principal's approved answers, the published classes and the fees. With
+  `OPENAI_API_KEY` set, an OpenAI model words the reply; otherwise the closest answer is shown. The
+  question and that school information are sent to OpenAI, never names or records. Each person can ask
+  20 questions a day (`ASSISTANT_DAILY_LIMIT`).
+
 ### Management
 
 - **Classes** — create, edit, publish/unpublish, reorder, delete. Assign or remove a teacher.
@@ -315,7 +349,7 @@ There are no WebSockets: at this scale, polling is simpler and has no reconnect 
 
 ## 8. Data model
 
-Eleven tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
+Twenty-seven tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
 with a named CHECK constraint (easier to migrate than native Postgres enums).
 
 | Table | Columns |
@@ -331,6 +365,9 @@ with a named CHECK constraint (easier to migrate than native Postgres enums).
 | `audit_events` | `id, actor_id, action, entity_type, entity_id, details, created_at` |
 | `attendance_records` | `id, student_id, class_id, day, status, marked_by, updated_at` (one per child, class and day) |
 | `year_archives` | `id, filename, pdf, student_count, enrollment_count, created_by, created_at` |
+| `tuition_settings`, `family_plans`, `tuition_charges`, `payments` | Tuition; amounts in whole cents (`app/models/tuition.py`) |
+| `class_skills`, `skill_entries`, `teacher_comments`, `star_awards`, `point_redemptions` | Student progress (`app/models/progress.py`) |
+| `message_threads`, `thread_messages`, `thread_reads`, `newsletters`, `reminders_sent`, `school_answers`, `assistant_questions` | Communication (`app/models/communication.py`) |
 
 Notes worth knowing:
 
@@ -536,12 +573,15 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | Family | `GET /me/overview` · `POST /enrollments` · `DELETE /enrollments/{id}` · `POST /waitlist` · `PATCH/DELETE /waitlist/{id}` |
 | Teacher | `GET /teacher/classes` · `POST/DELETE /teacher/classes/{id}/claim` |
 | Attendance | `GET /attendance/classes` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /attendance/report.pdf?start=&end=&quarter=&class_id=` · `GET /me/attendance` |
+| Tuition | `/tuition/settings`, `/tuition/families`, `/tuition/report(.pdf)`, `/tuition/charges/{id}`, `/tuition/payments/{id}` · `GET /me/payments` |
+| Progress | `/progress/classes/{id}`, `/progress/skills/{id}`, `/progress/entries/{kind}/{id}` · `GET /students/{id}/report(.pdf)` |
+| Communication | `/messages`, `/newsletters`, `/assistant` · `GET /me/newsletters` · `GET /me/alerts` |
 | School year | `GET /admin/enrollment.pdf` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` |
 | Admin classes | `GET/POST /admin/classes` · `GET/PATCH/DELETE /admin/classes/{id}` · `POST /admin/classes/{id}/move` · `PUT/DELETE /admin/classes/{id}/teacher` · `POST /admin/classes/{id}/enrollments` · `DELETE /admin/enrollments/{id}` · `DELETE /admin/waitlist/{id}` |
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
-48 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
+79 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
 enrolments with status, and waitlist positions computed with a window function.
 
 ### Who may call what
@@ -557,6 +597,9 @@ enrolments with status, and waitlist positions computed with a window function.
 | `GET /teacher/classes` | – | – | own | own | own |
 | `/attendance/classes*` | – | – | own | ✓ | ✓ |
 | `GET /me/attendance` | – | own | own | own | own |
+| `/tuition/*`, `/assistant/answers*`, `/messages/oversight` | – | – | – | – | ✓ |
+| `/progress/*`, `/newsletters*` | – | – | own | ✓ | ✓ |
+| `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own |
 | `/admin/enrollment.pdf`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |
 | `/teacher/classes/{id}/claim` | – | – | ✓ | – | – |
 | `/admin/classes*`, `/admin/students` (read/create/update), `/admin/users` (read) | – | – | – | ✓ | ✓ |

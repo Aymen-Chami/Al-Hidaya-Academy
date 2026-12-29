@@ -6,28 +6,42 @@ import {
   CalendarCheck,
   CalendarRange,
   ChevronDown,
+  CircleHelp,
   ClipboardCheck,
+  CreditCard,
   GraduationCap,
   LayoutGrid,
   LogIn,
   LogOut,
+  MessageCircle,
+  Newspaper,
   ShieldAlert,
+  TrendingUp,
   UserPlus,
   Users,
 } from "lucide-react";
 import crestLogo from "./assets/crest.png";
-import { adminApi } from "./api/endpoints";
+import { adminApi, alertsApi } from "./api/endpoints";
 import { AuthProvider } from "./auth/AuthProvider";
-import { ADMIN_ROLES, ROLE_LABELS, homeRouteFor, isAdmin, isTeacher, useAuth } from "./auth/context";
+import { ADMIN_ROLES, ROLE_LABELS, homeRouteFor, isAdmin, isPrincipal, isTeacher, useAuth } from "./auth/context";
 import { EmptyState, LoadingState, Toast } from "./components/ui";
 import { cx } from "./lib/cx";
 import { useHashRoute, useResource } from "./lib/hooks";
+import AnswersView from "./views/AnswersView";
 import ApprovalsView from "./views/ApprovalsView";
+import AskView from "./views/AskView";
 import AttendanceView from "./views/AttendanceView";
 import AuthView from "./views/AuthView";
 import ChildrenView from "./views/ChildrenView";
+import FamilyNewsletterView from "./views/FamilyNewsletterView";
+import FamilyProgressView from "./views/FamilyProgressView";
 import ManageView from "./views/ManageView";
+import MessagesView from "./views/MessagesView";
+import MyPaymentsView from "./views/MyPaymentsView";
+import NewsletterView from "./views/NewsletterView";
+import PaymentsView from "./views/PaymentsView";
 import PeopleView from "./views/PeopleView";
+import ProgressView from "./views/ProgressView";
 import ScheduleView from "./views/ScheduleView";
 import SignupSheetView from "./views/SignupSheetView";
 import TeacherView from "./views/TeacherView";
@@ -45,6 +59,16 @@ const ROUTES = {
   manage: { view: ManageView, roles: ADMIN_ROLES },
   approvals: { view: ApprovalsView, roles: ADMIN_ROLES },
   people: { view: PeopleView, roles: ADMIN_ROLES },
+  progress: { view: ProgressView, roles: ["teacher", ...ADMIN_ROLES] },
+  newsletter: { view: NewsletterView, roles: ["teacher", ...ADMIN_ROLES] },
+  payments: { view: PaymentsView, roles: ["principal"] },
+  answers: { view: AnswersView, roles: ["principal"] },
+  messages: { view: MessagesView, auth: true },
+  // A parent's own pages (staff can be parents too; they reach these from the account menu).
+  "my-progress": { view: FamilyProgressView, auth: true },
+  "my-payments": { view: MyPaymentsView, auth: true },
+  "my-newsletter": { view: FamilyNewsletterView, auth: true },
+  ask: { view: AskView, auth: true },
 };
 
 const fetchPending = () => adminApi.enrollments({ status: "pending" });
@@ -76,6 +100,13 @@ function AppShell() {
   // Pending-approval count for the nav badge (staff only).
   const pending = useResource(fetchPending, { enabled: isAdmin(user), interval: 20000 });
   const pendingCount = pending.data?.length ?? 0;
+  const alerts = useResource(alertsApi.mine, { enabled: !!user, interval: 30000 });
+  const { reload: reloadPending } = pending;
+  const { reload: reloadAlerts } = alerts;
+  const onChanged = useCallback(() => {
+    reloadPending();
+    reloadAlerts();
+  }, [reloadPending, reloadAlerts]);
 
   // Logged-in users don't need the login/sign-up screens.
   useEffect(() => {
@@ -106,13 +137,13 @@ function AppShell() {
     );
   } else {
     const View = config.view;
-    content = <View key={route} notify={notify} navigate={navigate} onChanged={pending.reload} />;
+    content = <View key={route} notify={notify} navigate={navigate} onChanged={onChanged} />;
   }
 
   return (
     <div className="app">
       <div className="app-panel">
-        <Header user={user} route={route} navigate={navigate} pendingCount={pendingCount} onLogout={async () => {
+        <Header user={user} route={route} navigate={navigate} badges={{ approvals: pendingCount, ...alerts.data }} onLogout={async () => {
           await logout();
           navigate("");
           notify("You're logged out.");
@@ -130,64 +161,96 @@ function AppShell() {
   );
 }
 
-// Nav items per role. `menu: true` items move into the account menu on phones.
-function navItems(user, pendingCount) {
-  if (!user) return [{ route: "schedule", label: "Schedule", icon: CalendarRange }];
+// Nav items per role, with the badge counts that belong to them.
+function navItems(user, badges) {
+  const schedule = { route: "schedule", label: "Schedule", icon: CalendarRange };
+  const messages = { route: "messages", label: "Messages", icon: MessageCircle, badge: badges.messages };
+  const attendance = { route: "attendance", label: "Attendance", icon: CalendarCheck };
+  const progress = { route: "progress", label: "Progress", icon: TrendingUp };
+  if (!user) return [schedule];
   if (isAdmin(user)) {
     return [
       { route: "manage", label: "Classes", icon: LayoutGrid },
-      { route: "approvals", label: "Approvals", icon: ClipboardCheck, badge: pendingCount },
-      { route: "attendance", label: "Attendance", icon: CalendarCheck },
+      { route: "approvals", label: "Approvals", icon: ClipboardCheck, badge: badges.approvals },
+      attendance,
+      progress,
+      isPrincipal(user) && { route: "payments", label: "Payments", icon: CreditCard },
+      messages,
+      { route: "newsletter", label: "Newsletter", icon: Newspaper },
+      isPrincipal(user) && { route: "answers", label: "Answers", icon: CircleHelp },
       { route: "people", label: "People", icon: Users },
-      { route: "schedule", label: "Schedule", icon: CalendarRange, menu: true },
-    ];
+      schedule,
+    ].filter(Boolean);
   }
   if (isTeacher(user)) {
     return [
       { route: "teacher", label: "My classes", icon: GraduationCap },
-      { route: "attendance", label: "Attendance", icon: CalendarCheck },
-      { route: "schedule", label: "Schedule", icon: CalendarRange, menu: true },
+      attendance,
+      progress,
+      { route: "newsletter", label: "Newsletter", icon: Newspaper, badge: badges.newsletters },
+      messages,
+      schedule,
     ];
   }
-  return [
-    { route: "", label: "Sign-up sheet", icon: BookOpen },
-    { route: "children", label: "My children", icon: Users },
-    { route: "schedule", label: "Schedule", icon: CalendarRange, menu: true },
-  ];
+  return [...familyItems(badges), messages, { route: "ask", label: "Ask", icon: CircleHelp }, schedule];
 }
 
-function Header({ user, route, navigate, pendingCount, onLogout }) {
-  const items = navItems(user, pendingCount);
+const familyItems = (badges) => [
+  { route: "", label: "Sign-up sheet", icon: BookOpen },
+  { route: "children", label: "My children", icon: Users },
+  { route: "my-progress", label: "Progress", icon: TrendingUp },
+  { route: "my-payments", label: "Payments", icon: CreditCard, badge: badges.payments },
+  { route: "my-newsletter", label: "Newsletter", icon: Newspaper },
+];
+
+// Logged in, every section sits in its own bar under the logo (it scrolls sideways on phones).
+function Header({ user, route, navigate, badges, onLogout }) {
+  const items = navItems(user, badges);
+  const link = (item) => <NavLink key={item.route || "home"} item={item} current={route === item.route} onClick={() => navigate(item.route)} />;
   return (
-    <header className="nav">
-      <button type="button" className="brand" onClick={() => navigate(user ? homeRouteFor(user) : "")} title="Home">
-        <img className="brand__logo" src={crestLogo} alt="Al Hidayah Academy" width="776" height="294" />
-      </button>
-      <nav className="nav__links" aria-label="Main">
-        {items.map((item) => (
-          <NavLink key={item.route || "home"} item={item} current={route === item.route} onClick={() => navigate(item.route)} />
-        ))}
-        {user === null && (
-          <>
-            <NavLink item={{ route: "login", label: "Log in", icon: LogIn }} current={route === "login"} onClick={() => navigate("login")} />
-            <button type="button" className="btn btn--primary btn--sm nav__cta" onClick={() => navigate("signup")}>
-              <UserPlus size={15} aria-hidden="true" />
-              <span className="nav__label">Sign up</span>
-            </button>
-          </>
+    <>
+      <header className="nav">
+        <button type="button" className="brand" onClick={() => navigate(user ? homeRouteFor(user) : "")} title="Home">
+          <img className="brand__logo" src={crestLogo} alt="Al Hidayah Academy" width="776" height="294" />
+        </button>
+        {user ? (
+          <AccountMenu user={user} badges={badges} navigate={navigate} onLogout={onLogout} />
+        ) : (
+          <nav className="nav__links" aria-label="Main">
+            {items.map(link)}
+            {user === null && (
+              <>
+                {link({ route: "login", label: "Log in", icon: LogIn })}
+                <button type="button" className="btn btn--primary btn--sm nav__cta" onClick={() => navigate("signup")}>
+                  <UserPlus size={15} aria-hidden="true" />
+                  <span className="nav__label">Sign up</span>
+                </button>
+              </>
+            )}
+          </nav>
         )}
-        {user && <AccountMenu user={user} items={items.filter((i) => i.menu)} navigate={navigate} onLogout={onLogout} />}
-      </nav>
-    </header>
+      </header>
+      {user && (
+        <nav className="section-nav" aria-label="Main">
+          {items.map(link)}
+        </nav>
+      )}
+    </>
   );
 }
 
 function NavLink({ item, current, onClick }) {
   const Icon = item.icon;
+  const ref = useRef(null);
+  // On phones the bar scrolls: keep the current section in sight.
+  useEffect(() => {
+    if (current) ref.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [current]);
   return (
     <button
+      ref={ref}
       type="button"
-      className={cx("nav__link", current && "is-current", item.menu && "nav__link--menu")}
+      className={cx("nav__link", current && "is-current")}
       onClick={onClick}
       aria-current={current ? "page" : undefined}
     >
@@ -203,7 +266,7 @@ function NavLink({ item, current, onClick }) {
 }
 
 // Account button + popover: who you are, a few links, and log out.
-function AccountMenu({ user, items, navigate, onLogout }) {
+function AccountMenu({ user, badges, navigate, onLogout }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -233,7 +296,7 @@ function AccountMenu({ user, items, navigate, onLogout }) {
     navigate(route);
   };
   // Staff can have children too; their family pages live in this menu.
-  const familyLinks = user.role !== "family" ? [{ route: "", label: "Sign-up sheet", icon: BookOpen }, { route: "children", label: "My children", icon: Users }] : [];
+  const familyLinks = user.role !== "family" ? familyItems(badges) : [];
 
   return (
     <div className="account" ref={rootRef}>
@@ -261,15 +324,15 @@ function AccountMenu({ user, items, navigate, onLogout }) {
           <p className="popover__desc">{user.email}</p>
           <span className="status-pill status-pill--info">{ROLE_LABELS[user.role]}</span>
         </div>
-        {[...items, ...familyLinks].length > 0 && (
+        {familyLinks.length > 0 && (
           <ul className="popover__links">
-            {[...items, ...familyLinks].map((item) => {
+            {familyLinks.map((item) => {
               const Icon = item.icon;
               return (
-                <li key={item.route || "home"} className={item.menu ? "popover__link--mobile" : undefined}>
+                <li key={item.route || "home"}>
                   <button type="button" className="popover__link" onClick={() => go(item.route)}>
                     <Icon size={16} aria-hidden="true" />
-                    {item.label}
+                    {["", "children"].includes(item.route) ? item.label : `My children's ${item.label.toLowerCase()}`}
                   </button>
                 </li>
               );

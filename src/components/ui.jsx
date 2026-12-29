@@ -355,6 +355,11 @@ export function AttendancePill({ status, count }) {
   );
 }
 
+// A plain status label: tone is success, warning, danger, info, draft or neutral.
+export function Pill({ tone = "neutral", children }) {
+  return <span className={cx("status-pill", `status-pill--${tone}`)}>{children}</span>;
+}
+
 export function PublishBadge({ published }) {
   return published ? (
     <span className="status-pill status-pill--success">

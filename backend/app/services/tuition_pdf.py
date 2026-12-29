@@ -47,7 +47,7 @@ def render_tuition_pdf(report: dict, title: str) -> bytes:
         pdf.set_font("DejaVu", size=8)
         pdf.set_text_color(20)
         with pdf.table(
-            col_widths=(42, 55, 38, 14, 20, 20, 20, 20, 34),
+            col_widths=(42, 52, 38, 18, 19, 20, 20, 20, 34),
             text_align=("LEFT", "LEFT", "LEFT", "CENTER", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT"),
             line_height=4.4,
             padding=1,

@@ -1,0 +1,141 @@
+// Principal: the approved answers the assistant works from, and what people have been asking.
+import { useState } from "react";
+import { CircleHelp, Pencil, Plus, Trash2 } from "lucide-react";
+import { assistantApi } from "../api/endpoints";
+import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
+import { useAction, useResource } from "../lib/hooks";
+import { formatDateTime } from "../lib/domain";
+
+export default function AnswersView({ notify }) {
+  const page = useResource(assistantApi.manage, { interval: 0 });
+  const [editing, setEditing] = useState(null); // an answer, or { question, answer } for a new one
+  const [removing, setRemoving] = useState(null);
+  const { run, busy } = useAction(notify);
+  if (page.loading) return <LoadingState label="Loading answers…" />;
+  if (!page.data) return <ErrorState error={page.error} onRetry={page.reload} />;
+  const { answers, asked, ai_connected: ai } = page.data;
+  const edit = (a) => {
+    setEditing(a);
+    window.scrollTo({ top: 0 });
+  };
+
+  return (
+    <div className="page">
+      <PageHeader
+        eyebrow="Principal"
+        icon={CircleHelp}
+        title="Answers for parents"
+        description="Parents' questions are answered only from this list, plus the live class list and tuition fees. Anything else is offered to you as a message."
+        actions={
+          <button type="button" className="btn btn--primary" onClick={() => edit({ question: "", answer: "" })}>
+            <Plus size={16} aria-hidden="true" />
+            Add an answer
+          </button>
+        }
+      />
+      <p className="notice">
+        {ai ? "AI is connected: it reads this information and writes a reply to each question." : "AI isn't connected yet, so parents get the closest answer from this list. Add an OpenAI API key on the server to turn it on."}
+      </p>
+      {editing && (
+        <AnswerForm
+          key={editing.id ?? editing.question}
+          value={editing}
+          busy={busy === "save"}
+          onCancel={() => setEditing(null)}
+          onSubmit={async (fields) => {
+            const save = async () => (await (editing.id ? assistantApi.updateAnswer(editing.id, fields) : assistantApi.addAnswer(fields)), true);
+            if (await run("save", save, { success: "Answer saved.", after: page.reload })) setEditing(null);
+          }}
+        />
+      )}
+      <section className="panel section-gap" aria-label="Approved answers">
+        {answers.length === 0 && (
+          <EmptyState size="compact" icon={CircleHelp} title="No answers yet">
+            Start with hours, curriculum, registration, fees and ways to pay.
+          </EmptyState>
+        )}
+        <ul className="rows">
+          {answers.map((a) => (
+            <li key={a.id} className="rows__item rows__item--wrap">
+              <div className="rows__main">
+                <p className="rows__title">
+                  {a.question} {!a.published && <Pill tone="draft">Hidden</Pill>}
+                </p>
+                <p className="prewrap muted">{a.answer}</p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => edit(a)} aria-label={`Edit: ${a.question}`}>
+                <Pencil size={16} />
+              </button>
+              <button type="button" className="icon-btn icon-btn--danger" onClick={() => setRemoving(a.id)} aria-label={`Delete: ${a.question}`}>
+                <Trash2 size={16} />
+              </button>
+              {removing === a.id && (
+                <div className="rows__form">
+                  <ConfirmStrip
+                    title="Delete this answer?"
+                    busy={busy === "delete"}
+                    onCancel={() => setRemoving(null)}
+                    onConfirm={() => run("delete", () => assistantApi.removeAnswer(a.id), { after: () => (setRemoving(null), page.reload()) })}
+                  />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+      {asked.length > 0 && (
+        <section className="panel" aria-labelledby="asked-title">
+          <h2 id="asked-title" className="panel__title">
+            What people asked
+          </h2>
+          <p className="panel__subtitle">The last 50 questions, without names. Add an answer for the ones that weren't answered.</p>
+          <ul className="rows">
+            {asked.map((q) => (
+              <li key={q.id} className="rows__item">
+                <div className="rows__main">
+                  <p className="rows__title">{q.question}</p>
+                  <p className="muted">{q.answered ? q.answer : formatDateTime(q.created_at)}</p>
+                </div>
+                {q.answered ? (
+                  <Pill tone="success">Answered</Pill>
+                ) : (
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => edit({ question: q.question.slice(0, 200), answer: "" })}>
+                    Add an answer
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function AnswerForm({ value, busy, onSubmit, onCancel }) {
+  const [question, setQuestion] = useState(value.question);
+  const [answer, setAnswer] = useState(value.answer);
+  const [published, setPublished] = useState(value.published ?? true);
+  return (
+    <form className="panel stack section-gap" onSubmit={(e) => (e.preventDefault(), onSubmit({ question: question.trim(), answer: answer.trim(), published }))}>
+      <Field label="Question">
+        <input className="input" value={question} maxLength={200} onChange={(e) => setQuestion(e.target.value)} autoFocus />
+      </Field>
+      <Field label="Answer">
+        <textarea className="input" rows={4} maxLength={4000} value={answer} onChange={(e) => setAnswer(e.target.value)} />
+      </Field>
+      <label className="check">
+        <input type="checkbox" checked={published} onChange={(e) => setPublished(e.target.checked)} />
+        Use this answer
+      </label>
+      <div className="inline-form">
+        <ActionButton type="submit" className="btn btn--primary" busy={busy} disabled={!question.trim() || !answer.trim()}>
+          Save
+        </ActionButton>
+        <button type="button" className="btn btn--ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

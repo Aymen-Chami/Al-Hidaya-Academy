@@ -1,0 +1,162 @@
+// One child's report for a range of dates: attendance, stars and points, progress, comments.
+// Parents and staff see the same thing; `onUndo` adds "take back" buttons for staff entries.
+import { useCallback, useState } from "react";
+import { Download, Star, Undo2 } from "lucide-react";
+import { progressApi } from "../api/endpoints";
+import { useAction, useResource } from "../lib/hooks";
+import { LEVELS, STAR_REASONS, formatDate, fullName, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
+import { ActionButton, ErrorState, Field, LoadingState } from "./ui";
+
+export default function StudentReport({ studentId, notify, version = 0, onUndo }) {
+  const today = toDay(new Date());
+  const ranges = [schoolYear(today), ...schoolQuarters(today)];
+  const [index, setIndex] = useState(0);
+  const { from, to } = ranges[index];
+  // `version` changes when staff add something, so the report reloads.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  const fetcher = useCallback(() => progressApi.report(studentId, from, to), [studentId, from, to, version]);
+  const report = useResource(fetcher, { interval: 0 });
+  const { run, busy } = useAction(notify);
+  const undo = onUndo && ((kind, id) => run(`undo-${kind}-${id}`, () => progressApi.undo(kind, id), { success: "Taken back.", after: onUndo }));
+
+  return (
+    <section className="panel report" aria-label="Student report">
+      <div className="report__bar">
+        <h2 className="panel__title">{report.data ? fullName(report.data.student) : "Report"}</h2>
+        <Field label="Dates" className="report__range">
+          <select className="input input--sm" value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+            {ranges.map((r, i) => (
+              <option key={r.label} value={i}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <ActionButton className="btn btn--ghost btn--sm" busy={busy === "pdf"} onClick={() => run("pdf", () => progressApi.reportPdf(studentId, from, to), { success: "The report was downloaded." })}>
+          <Download size={16} aria-hidden="true" />
+          Download PDF
+        </ActionButton>
+      </div>
+      {report.loading ? (
+        <LoadingState label="Loading the report…" />
+      ) : !report.data ? (
+        <ErrorState error={report.error} onRetry={report.reload} />
+      ) : (
+        <ReportBody r={report.data} undo={undo} busy={busy} />
+      )}
+    </section>
+  );
+}
+
+function ReportBody({ r, undo, busy }) {
+  const { attendance: a, points: p } = r;
+  const Undo = ({ kind, entry }) =>
+    undo && entry.can_undo ? (
+      <ActionButton className="icon-btn" busy={busy === `undo-${kind}-${entry.id}`} onClick={() => undo(kind, entry.id)} aria-label="Take this back" title="Take this back">
+        <Undo2 size={16} />
+      </ActionButton>
+    ) : null;
+
+  return (
+    <>
+      <dl className="facts">
+        <Fact label="Attendance" value={a.rate == null ? "–" : `${a.rate}%`} note={`${a.on_time} on time, ${a.tardy} tardy, ${a.absent} absent`} />
+        <Fact label="Stars" value={r.stars_in_range} note={`${p.stars} in total`} />
+        <Fact label="Points left" value={p.points_left} note={`${p.points_earned} earned, ${p.points_used} used`} />
+      </dl>
+
+      <h3 className="report__heading">Progress</h3>
+      {r.skills.length === 0 ? (
+        <p className="muted">No progress recorded in these dates.</p>
+      ) : (
+        <ul className="rows">
+          {r.skills.map((s) => {
+            const now = s.history.at(-1);
+            return (
+              <li key={`${s.class_name}-${s.name}`} className="rows__item">
+                <div className="rows__main">
+                  <p className="rows__title">{s.name}</p>
+                  <p className="muted">
+                    {s.class_name}
+                    {s.history.length > 1 && ` · was ${LEVELS[s.history[0].level]} on ${formatDate(s.history[0].created_at)}`}
+                  </p>
+                  {now.note && <p>{now.note}</p>}
+                </div>
+                <LevelMeter level={now.level} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <h3 className="report__heading">Teacher comments</h3>
+      {r.comments.length === 0 ? (
+        <p className="muted">No comments in these dates.</p>
+      ) : (
+        <ul className="rows">
+          {r.comments.map((c) => (
+            <li key={c.id} className="rows__item">
+              <div className="rows__main">
+                <p className="prewrap">{c.body}</p>
+                <p className="muted">{[c.teacher, c.class_name, formatDate(c.created_at)].filter(Boolean).join(" · ")}</p>
+              </div>
+              <Undo kind="comments" entry={c} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h3 className="report__heading">Stars and prizes</h3>
+      <p className="muted">Every 5 stars make 1 point. Points can be exchanged for prizes in class.</p>
+      <ul className="rows">
+        {[...r.stars.map((s) => ({ ...s, kind: "stars" })), ...r.redemptions.map((x) => ({ ...x, kind: "redemptions" }))]
+          .sort((x, y) => y.created_at.localeCompare(x.created_at))
+          .map((e) => (
+            <li key={`${e.kind}-${e.id}`} className="rows__item">
+              <div className="rows__main">
+                <p className="rows__title">
+                  {e.kind === "stars" ? (
+                    <>
+                      <span className="stars" role="img" aria-label={plural(e.stars, "star")}>
+                        {Array.from({ length: e.stars }, (_, i) => (
+                          <Star key={i} size={16} fill="currentColor" aria-hidden="true" />
+                        ))}
+                      </span>{" "}
+                      {STAR_REASONS[e.reason]}
+                    </>
+                  ) : (
+                    `Prize: ${e.prize} (${plural(e.points, "point")} used)`
+                  )}
+                </p>
+                <p className="muted">{[e.teacher, e.class_name, formatDate(e.created_at)].filter(Boolean).join(" · ")}</p>
+              </div>
+              <Undo kind={e.kind} entry={e} />
+            </li>
+          ))}
+      </ul>
+    </>
+  );
+}
+
+function Fact({ label, value, note }) {
+  return (
+    <div className="facts__item">
+      <dt>{label}</dt>
+      <dd className="facts__value">{value}</dd>
+      <dd className="muted">{note}</dd>
+    </div>
+  );
+}
+
+export function LevelMeter({ level }) {
+  return (
+    <span className="level">
+      <span className="level__bar" aria-hidden="true">
+        {[1, 2, 3, 4].map((n) => (
+          <i key={n} className={n <= level ? "is-on" : undefined} />
+        ))}
+      </span>
+      {level ? LEVELS[level] : "Not set"}
+    </span>
+  );
+}

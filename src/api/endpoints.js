@@ -88,3 +88,57 @@ export const adminApi = {
   reject: (id, reason) => post(`/admin/enrollments/${id}/reject`, { reason: reason || null }),
   approveBulk: (ids) => post("/admin/enrollments/approve-bulk", { ids }),
 };
+
+// Badge counts for the menu: { messages, payments, newsletters }.
+export const alertsApi = { mine: () => request("/me/alerts") };
+
+// Families see their own charges; everything else here is Principal only. Amounts are in cents.
+export const tuitionApi = {
+  mine: () => request("/me/payments"),
+  settings: () => request("/tuition/settings"),
+  saveSettings: (fields) => put("/tuition/settings", fields),
+  families: () => request("/tuition/families"),
+  setPlan: (familyId, plan) => put(`/tuition/families/${familyId}/plan`, { plan }),
+  // by: "month" | "quarter"; day: any day in it
+  report: (by, day) => request("/tuition/report", { query: { by, day } }),
+  reportPdf: (by, day) => downloadFile("/tuition/report.pdf", { by, day }, "tuition.pdf"),
+  setAmount: (chargeId, amount_cents) => patch(`/tuition/charges/${chargeId}`, { amount_cents }),
+  pay: (chargeId, fields) => post(`/tuition/charges/${chargeId}/payments`, fields),
+  removePayment: (paymentId) => del(`/tuition/payments/${paymentId}`),
+};
+
+export const progressApi = {
+  classSheet: (classId) => request(`/progress/classes/${classId}`),
+  addSkill: (classId, name) => post(`/progress/classes/${classId}/skills`, { name }),
+  removeSkill: (skillId) => del(`/progress/skills/${skillId}`),
+  setLevel: (skillId, student_id, level, note) => post(`/progress/skills/${skillId}/levels`, { student_id, level, note: note || null }),
+  comment: (classId, studentId, body) => post(`/progress/classes/${classId}/students/${studentId}/comments`, { body }),
+  giveStars: (classId, studentId, stars, reason) => post(`/progress/classes/${classId}/students/${studentId}/stars`, { stars, reason }),
+  redeem: (classId, studentId, points, prize) => post(`/progress/classes/${classId}/students/${studentId}/redemptions`, { points, prize }),
+  undo: (kind, id) => del(`/progress/entries/${kind}/${id}`),
+  report: (studentId, start, end) => request(`/students/${studentId}/report`, { query: { start, end } }),
+  reportPdf: (studentId, start, end) => downloadFile(`/students/${studentId}/report.pdf`, { start, end }, "student-report.pdf"),
+};
+
+export const messagesApi = {
+  threads: () => request("/messages"),
+  recipients: () => request("/messages/recipients"),
+  open: (id) => request(`/messages/${id}`),
+  start: (fields) => post("/messages", fields),
+  reply: (id, body) => post(`/messages/${id}/replies`, { body }),
+  oversight: () => request("/messages/oversight"),
+};
+
+export const newsletterApi = {
+  mine: () => request("/me/newsletters"),
+  classes: (sunday) => request("/newsletters", { query: { sunday } }),
+  save: (classId, sunday, fields) => put(`/newsletters/${classId}/${sunday}`, fields),
+};
+
+export const assistantApi = {
+  ask: (question) => post("/assistant/ask", { question }),
+  manage: () => request("/assistant/answers"),
+  addAnswer: (fields) => post("/assistant/answers", fields),
+  updateAnswer: (id, fields) => put(`/assistant/answers/${id}`, fields),
+  removeAnswer: (id) => del(`/assistant/answers/${id}`),
+};
