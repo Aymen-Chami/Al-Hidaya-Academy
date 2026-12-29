@@ -1,5 +1,5 @@
 // One function per backend endpoint (FastAPI, /api/v1). Grouped by audience.
-import { request } from "./client";
+import { downloadFile, request } from "./client";
 
 const post = (path, body) => request(path, { method: "POST", body: body ?? {} });
 const patch = (path, body) => request(path, { method: "PATCH", body });
@@ -51,6 +51,8 @@ export const attendanceApi = {
   sheet: (classId) => request(`/attendance/classes/${classId}`),
   // marks: [{ student_id, status }], status null = clear the mark. day: "YYYY-MM-DD".
   save: (classId, day, marks) => put(`/attendance/classes/${classId}/days/${day}`, { marks }),
+  // query: { start, end, quarter?, class_id? }
+  report: (query) => downloadFile("/attendance/report.pdf", query, "attendance.pdf"),
 };
 
 // Principal only: start a new school year.

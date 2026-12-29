@@ -54,6 +54,20 @@ export function lastSunday(now = new Date()) {
   return toDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()));
 }
 
+// The school year runs September to August. Starting points only: the report's dates can be changed.
+const QUARTER_NAMES = ["First quarter", "Second quarter", "Third quarter", "Fourth quarter"];
+export function schoolQuarters(day) {
+  const [y, m] = day.split("-").map(Number);
+  const start = m >= 9 ? y : y - 1;
+  const ranges = [
+    [`${start}-09-01`, `${start}-12-31`],
+    [`${start + 1}-01-01`, `${start + 1}-03-31`],
+    [`${start + 1}-04-01`, `${start + 1}-06-30`],
+    [`${start + 1}-07-01`, `${start + 1}-08-31`],
+  ];
+  return ranges.map(([from, to], i) => ({ number: i + 1, label: QUARTER_NAMES[i], from, to }));
+}
+
 // "2026-09-20" is a calendar day, not a moment: build it in local time so it never shifts.
 export function formatDay(day, options = { month: "short", day: "numeric", year: "numeric" }) {
   const [y, m, d] = day.split("-").map(Number);

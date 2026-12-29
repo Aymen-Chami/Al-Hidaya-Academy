@@ -977,6 +977,24 @@
   max-width: 420px;
 }
 
+.attendance-report-panel {
+  margin-bottom: var(--space-6);
+}
+
+.attendance-report {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.attendance-report__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 .attendance-periods {
   margin-bottom: var(--space-5);
 }

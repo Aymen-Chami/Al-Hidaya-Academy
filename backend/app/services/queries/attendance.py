@@ -132,3 +132,52 @@ async def family_attendance(session: AsyncSession, family_id: int) -> list[dict]
         child = out.setdefault(r["student_id"], {"student_id": r["student_id"], "records": []})
         child["records"].append({k: r[k] for k in ("day", "status", "class_name", "period")})
     return list(out.values())
+
+
+async def attendance_report(
+    session: AsyncSession, *, start: date, end: date, teacher_id: int | None, class_id: int | None = None
+) -> list[dict]:
+    """Classes with marks between two dates (inclusive): the days taken, and each child's marks. Current
+    students with no mark are listed too; children who left the class are kept and flagged."""
+    classes = await attendance_classes(session, teacher_id=teacher_id)
+    if class_id is not None:
+        classes = [c for c in classes if c["id"] == class_id]
+    out = {
+        c["id"]: {
+            "name": c["name"],
+            "period": c["period"],
+            "teacher": c["teacher"]["label"] if c["teacher"] else None,
+            "days": set(),
+            "students": {},
+        }
+        for c in classes
+    }
+    names = (students_t.c.id.label("student_id"), students_t.c.first_name, students_t.c.last_name)
+    enrolled = await session.execute(
+        select(enrollments_t.c.class_id, *names)
+        .join(students_t, students_t.c.id == enrollments_t.c.student_id)
+        .where(enrollments_t.c.class_id.in_(out), enrollments_t.c.status.in_(ACTIVE_STATUSES))
+    )
+    for r in enrolled:
+        out[r.class_id]["students"][r.student_id] = {
+            "first_name": r.first_name,
+            "last_name": r.last_name,
+            "left": False,
+            "marks": {},
+        }
+    records = await session.execute(
+        select(attendance_t.c.class_id, attendance_t.c.day, attendance_t.c.status, *names)
+        .join(students_t, students_t.c.id == attendance_t.c.student_id)
+        .where(attendance_t.c.class_id.in_(out), attendance_t.c.day.between(start, end))
+    )
+    for r in records:
+        cls = out[r.class_id]
+        cls["days"].add(r.day)
+        student = cls["students"].setdefault(
+            r.student_id, {"first_name": r.first_name, "last_name": r.last_name, "left": True, "marks": {}}
+        )
+        student["marks"][r.day] = r.status
+    for cls in out.values():
+        cls["days"] = sorted(cls["days"])
+        cls["students"] = sorted(cls["students"].values(), key=lambda s: (s["last_name"], s["first_name"]))
+    return [c for c in out.values() if c["days"]]

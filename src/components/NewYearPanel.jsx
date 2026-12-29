@@ -61,7 +61,7 @@ export default function NewYearPanel({ run, busy, onReset }) {
       {confirming && (
         <ConfirmStrip
           title="Reset all students for the new year?"
-          body="The enrollment PDF is saved first. Then all enrollments, waitlists and attendance are cleared. This can't be undone."
+          body="The enrollment PDF is saved first. Then all enrollments, waitlists and attendance are cleared. Download any quarterly attendance reports you need before this. It can't be undone."
           confirmLabel="Yes, reset"
           cancelLabel="No"
           busy={busy === "year-reset"}

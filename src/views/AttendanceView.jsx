@@ -3,12 +3,12 @@
 // "Full sheet" is the students × dates grid the school used to keep in Excel. Every change saves
 // straight away.
 import { useCallback, useId, useState } from "react";
-import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Users } from "lucide-react";
+import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Download, FileText, Users } from "lucide-react";
 import { attendanceApi } from "../api/endpoints";
 import { isAdmin, useAuth } from "../auth/context";
-import { EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented, StatusPill } from "../components/ui";
+import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, periodLabel, plural, toDay } from "../lib/domain";
+import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, periodLabel, plural, schoolQuarters, toDay } from "../lib/domain";
 import { cx } from "../lib/cx";
 
 const STATUSES = Object.keys(ATTENDANCE);
@@ -23,6 +23,7 @@ export default function AttendanceView({ notify }) {
   const [open, setOpen] = useState(null); // the class being marked, or null for the list
   const [period, setPeriod] = useState("all");
   const [query, setQuery] = useState("");
+  const [reporting, setReporting] = useState(false);
   const fetcher = useCallback(() => attendanceApi.classes(day), [day]);
   const classes = useResource(fetcher, { interval: 15000 });
 
@@ -48,7 +49,16 @@ export default function AttendanceView({ notify }) {
         icon={CalendarCheck}
         title="Attendance"
         description="Pick a date, then open a class to mark its students. Parents see their own child's on time, tardy and absent marks."
+        actions={
+          classes.data?.length > 0 && (
+            <button type="button" className="btn btn--ghost" aria-expanded={reporting} onClick={() => setReporting((r) => !r)}>
+              <FileText size={16} aria-hidden="true" />
+              Quarterly report
+            </button>
+          )
+        }
       />
+      {reporting && <ReportPanel classes={classes.data ?? []} day={day} notify={notify} onClose={() => setReporting(false)} />}
       <ClassList
         {...{ classes, day, dateField, period, setPeriod, query, setQuery }}
         emptyText={isAdmin(user) ? "Add a class first, then take attendance here." : "Once you have a class, you can take its attendance here."}
@@ -58,6 +68,76 @@ export default function AttendanceView({ notify }) {
         }}
       />
     </div>
+  );
+}
+
+// Download a PDF for a quarter. Choosing a quarter fills in the dates, which can then be adjusted.
+function ReportPanel({ classes, day, notify, onClose }) {
+  const quarters = schoolQuarters(day);
+  const [quarter, setQuarter] = useState(() => quarters.find((q) => day >= q.from && day <= q.to));
+  const [from, setFrom] = useState(quarter.from);
+  const [to, setTo] = useState(quarter.to);
+  const [classId, setClassId] = useState("");
+  const { run, busy } = useAction(notify);
+
+  const submit = (e) => {
+    e.preventDefault();
+    const query = { start: from, end: to, quarter: quarter.number, ...(classId && { class_id: classId }) };
+    run("report", () => attendanceApi.report(query), { success: "The report was downloaded." });
+  };
+
+  return (
+    <section className="panel attendance-report-panel" aria-labelledby="report-title">
+      <h2 id="report-title" className="panel__title">
+        Quarterly attendance report
+      </h2>
+      <p className="panel__subtitle">A PDF with each student's marks, totals and attendance rate. Adjust the dates if your quarter starts or ends on a different day.</p>
+      <form className="attendance-report" onSubmit={submit}>
+        <Field label="Quarter">
+          <select
+            className="input"
+            value={quarter.number}
+            onChange={(e) => {
+              const next = quarters[Number(e.target.value) - 1];
+              setQuarter(next);
+              setFrom(next.from);
+              setTo(next.to);
+            }}
+          >
+            {quarters.map((q) => (
+              <option key={q.number} value={q.number}>
+                {q.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="From">
+          <input className="input" type="date" value={from} max={to} required onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+        <Field label="To">
+          <input className="input" type="date" value={to} min={from} required onChange={(e) => setTo(e.target.value)} />
+        </Field>
+        <Field label="Classes">
+          <select className="input" value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <option value="">All classes</option>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {periodLabel(c.period)} · {c.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="attendance-report__actions">
+          <ActionButton type="submit" className="btn btn--primary" busy={busy === "report"}>
+            <Download size={16} aria-hidden="true" />
+            Download PDF
+          </ActionButton>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }
 

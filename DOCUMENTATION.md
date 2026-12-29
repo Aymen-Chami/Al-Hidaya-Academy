@@ -112,6 +112,10 @@ without a refresh.
 - The class list groups classes by period, filters by period, class or teacher, and shows how many
   students are marked for the chosen date.
 - **One day** marks a class for one date. **Full sheet** is a students × dates grid.
+- **Quarterly report** downloads a PDF for a date range (one class or all): a summary, then each class's
+  students × dates grid with totals and a rate. Rate = (on time + tardy) / (on time + tardy + absent).
+  Default quarters are Sep–Dec, Jan–Mar, Apr–Jun and Jul–Aug (`schoolQuarters` in `src/lib/domain.js`).
+  Marks are cleared by the yearly reset, so download the reports first.
 - Marks are On time, Tardy, Absent or Other. Every change saves immediately.
 - Parents see their own children's On time, Tardy and Absent marks under **My children**, read-only.
   Other (for example, no class that day) is shown to staff only.
@@ -531,13 +535,13 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | My children | `GET/POST /me/students` · `PATCH/DELETE /me/students/{id}` |
 | Family | `GET /me/overview` · `POST /enrollments` · `DELETE /enrollments/{id}` · `POST /waitlist` · `PATCH/DELETE /waitlist/{id}` |
 | Teacher | `GET /teacher/classes` · `POST/DELETE /teacher/classes/{id}/claim` |
-| Attendance | `GET /attendance/classes` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /me/attendance` |
+| Attendance | `GET /attendance/classes` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /attendance/report.pdf?start=&end=&quarter=&class_id=` · `GET /me/attendance` |
 | School year | `GET /admin/enrollment.pdf` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` |
 | Admin classes | `GET/POST /admin/classes` · `GET/PATCH/DELETE /admin/classes/{id}` · `POST /admin/classes/{id}/move` · `PUT/DELETE /admin/classes/{id}/teacher` · `POST /admin/classes/{id}/enrollments` · `DELETE /admin/enrollments/{id}` · `DELETE /admin/waitlist/{id}` |
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
-47 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
+48 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
 enrolments with status, and waitlist positions computed with a window function.
 
 ### Who may call what
@@ -575,6 +579,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | `STUDENT_PERIOD_CONFLICT` / `TEACHER_PERIOD_CONFLICT` | 409 | A period change would double-book; `details` names who |
 | `NOT_IN_CLASS` | 409 | Attendance for a child who no longer holds a seat in the class |
 | `FUTURE_DATE` | 422 | Attendance for a date that hasn't come yet |
+| `INVALID_RANGE` | 422 | Report dates out of order or more than a year apart |
 | `LAST_PRINCIPAL` | 409 | Refusing to remove the last Principal |
 | `EMAIL_TAKEN` | 409 | Address already has an account |
 | `INVALID_TEACHER` / `INVALID_FAMILY` | 422 | Not a user who can hold that role |
