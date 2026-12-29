@@ -56,6 +56,7 @@ screen rather than just more buttons.
 |---|---|
 | **Family** | Add and edit their own children. Sign children up, drop them, join waitlists, rank waitlist choices. See their own children's attendance. See the public schedule. |
 | **Teacher** | Claim one unclaimed published class per period, and drop that claim unless staff assigned it. See their own rosters. Take attendance for the classes they teach. |
+| **Treasurer** | See tuition, set family plans, record and remove payments, download the payment report. Cannot see attendance, progress or safety information, or change the fees. |
 | **Management** | Create, edit, publish, reorder and delete classes. Assign teachers. Add and remove children from classes. Take attendance for any class. Read everything, including the approval queue. **Cannot approve.** |
 | **Principal** | Everything Management can, plus: approve and reject enrolments, create staff accounts, change roles, deactivate accounts, delete children, read the audit log, download the enrollment PDF, reset for a new school year. |
 
@@ -104,7 +105,8 @@ without a refresh.
 - **Claiming**: any published class with no teacher can be claimed, one per period. You can
   release a claim you made yourself. If staff assigned you, the claim is locked and only staff
   can change it.
-- Teachers see children's names and statuses, never family contact details.
+- Teachers see children's names and statuses. For children in their own classes they also see safety
+  information and the parent's name and phone, and nothing else about the family.
 
 ### Attendance
 
@@ -121,10 +123,43 @@ without a refresh.
   Other (for example, no class that day) is shown to staff only.
 - Any child holding a seat (Pending or Approved) can be marked. Future dates are refused.
 
+### Child safety
+
+- Parents fill in allergies, two emergency contacts and who may pick up, per child, under **My children**.
+- Teachers open **Safety information** on the attendance page of a class they teach. Staff see every class.
+- A child leaves a teacher's list as soon as they leave the class.
+
+### Absence emails
+
+- A child marked Absent today triggers one email to the parent, at least 15 minutes after the last change
+  so mistakes can be corrected. One per child per day, one email per family. Past dates never send.
+
+### Removing a child
+
+- A child without records is removed right away. With attendance or progress records, the parent's request
+  waits in **Approvals** until the Principal keeps or removes the child. The parent is emailed.
+
+### Weekly newsletter email
+
+- Teachers write one entry per class (so per period). On Wednesday from 9 am, each family gets one email
+  with only the classes their children hold an approved place in, labelled with period and child.
+- Entries written after that email are in the app only.
+
+### Announcements
+
+- Management and the Principal post to families, staff or everyone. Each is shown in the app and emailed.
+
+### Import from Excel
+
+- Principal: **People → Import from Excel**. Reads the school's attendance workbook (a sheet per teacher, a
+  table per period), shows what it found, then adds missing classes (as drafts), children and marks.
+- Existing marks are never changed, so importing twice is safe. Hidden rows are left out, and unclear
+  names are listed. Imported children are linked to a parent account under **People**.
+
 ### Tuition
 
 - The Principal sets the monthly and quarterly fee, sibling discount, due day and billed months, and
-  chooses monthly or quarterly per family (monthly by default). Only the Principal sees Payments.
+  chooses monthly or quarterly per family (monthly by default). The Principal and Treasurer see Payments.
 - Charges are created 14 days before they're due for families with an approved child, starting with the
   month the first child was approved. If that month's due day has passed, they get 7 days.
 - Current charges follow fee and enrollment changes until someone pays toward them or edits them.
@@ -352,7 +387,7 @@ There are no WebSockets: at this scale, polling is simpler and has no reconnect 
 
 ## 8. Data model
 
-Twenty-seven tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
+Twenty-nine tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
 with a named CHECK constraint (easier to migrate than native Postgres enums).
 
 | Table | Columns |
@@ -584,31 +619,36 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
-79 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
+90 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
 enrolments with status, and waitlist positions computed with a window function.
 
 ### Who may call what
 
 ✓ allowed · own = only the caller's own children/classes (other ids return 404) · – denied
 
-| Endpoint group | Anon | Family | Teacher | Mgmt | Principal |
-|---|---|---|---|---|---|
-| `/health`, `/auth/signup/*`, `/auth/login`, `/auth/password-reset/*` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `/auth/logout`, `/auth/me*` | – | ✓ | ✓ | ✓ | ✓ |
-| `GET /classes*` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `/me/students*`, `/me/overview`, `/enrollments*`, `/waitlist*` | – | own | own | own | own |
-| `GET /teacher/classes` | – | – | own | own | own |
-| `/attendance/classes*` | – | – | own | ✓ | ✓ |
-| `GET /me/attendance` | – | own | own | own | own |
-| `/tuition/*`, `/assistant/answers*`, `/messages/oversight` | – | – | – | – | ✓ |
-| `/progress/*`, `/newsletters*` | – | – | own | ✓ | ✓ |
-| `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own |
-| `/admin/enrollment.pdf`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |
-| `/teacher/classes/{id}/claim` | – | – | ✓ | – | – |
-| `/admin/classes*`, `/admin/students` (read/create/update), `/admin/users` (read) | – | – | – | ✓ | ✓ |
-| `GET /admin/enrollments` (queue, read-only) | – | – | – | ✓ | ✓ |
-| `/admin/enrollments/*/approve`, `/reject`, `approve-bulk` | – | – | – | – | ✓ |
-| `POST/PATCH /admin/users`, `revoke-sessions`, `DELETE /admin/students/{id}`, `GET /admin/audit` | – | – | – | – | ✓ |
+| Endpoint group | Anon | Family | Treasurer | Teacher | Mgmt | Principal |
+|---|---|---|---|---|---|---|
+| `/health`, `/auth/signup/*`, `/auth/login`, `/auth/password-reset/*` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `/auth/logout`, `/auth/me*` | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /classes*` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `/me/students*`, `/me/overview`, `/enrollments*`, `/waitlist*` | – | own | own | own | own | own |
+| `GET /teacher/classes` | – | – | – | own | own | own |
+| `/attendance/classes*` | – | – | – | own | ✓ | ✓ |
+| `GET /me/attendance` | – | own | own | own | own | own |
+| `/assistant/answers*`, `/messages/oversight`, `/admin/import*`, `/admin/removals*`, `/tuition/settings`, `PATCH /tuition/charges/{id}` | – | – | – | – | – | ✓ |
+| Rest of `/tuition/*` (family list, plans, report, payments) | – | – | ✓ | – | – | ✓ |
+| `/progress/*`, `/newsletters*` | – | – | – | own | ✓ | ✓ |
+| `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own | own |
+| `/admin/enrollment.pdf`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | – | ✓ |
+| `/teacher/classes/{id}/claim` | – | – | – | ✓ | – | – |
+| `/admin/classes*`, `/admin/students` (read/create/update), `/admin/users` (read) | – | – | – | – | ✓ | ✓ |
+| `GET /admin/enrollments` (queue, read-only) | – | – | – | – | ✓ | ✓ |
+| `/admin/enrollments/*/approve`, `/reject`, `approve-bulk` | – | – | – | – | – | ✓ |
+| `POST/PATCH /admin/users`, `revoke-sessions`, `DELETE /admin/students/{id}`, `GET /admin/audit` | – | – | – | – | – | ✓ |
+| `GET/PUT /safety/students/{id}` | – | own | own | own + children they teach (read) | ✓ | ✓ |
+| `GET /safety/classes/{id}` | – | – | – | own | ✓ | ✓ |
+| `GET /announcements` | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /announcements`, `/admin/unlinked-students`, `/admin/students/{id}/link` | – | – | – | – | ✓ | ✓ |
 
 ### Error codes
 
@@ -630,6 +670,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | `EMAIL_TAKEN` | 409 | Address already has an account |
 | `INVALID_TEACHER` / `INVALID_FAMILY` | 422 | Not a user who can hold that role |
 | `INVALID_CODE` / `TOO_MANY_ATTEMPTS` / `INVALID_TOKEN` | 400/429 | Code flow |
+| `CODE_REQUIRED` | 403 | Correct password on a staff account; a login code was emailed. Send the login again with `code` |
 | `INVALID_CREDENTIALS` / `ACCOUNT_DISABLED` | 401/403 | Login |
 | `ACCOUNT_EXISTS` | 409 | Sign-up completion for an active account |
 | `RATE_LIMITED` | 429 | Too many requests |
@@ -655,6 +696,8 @@ for production.
 | `APP_BASE_URL` | `http://localhost:5173` | Used in email links |
 | `ALLOWED_ORIGINS` | localhost trio | Comma-separated. Must match the address bar exactly |
 | `COOKIE_SECURE` | `false` | `true` in production; switches the cookie to `__Host-` |
+| `STAFF_LOGIN_CODES` | `true` | Principal, Management and Treasurer also enter an emailed code. If email breaks they can't log in: set `false`, fix it, set it back |
+| `BACKUP_KEEP_DAYS` | `14` | Days of daily backups kept |
 | `SESSION_TTL_DAYS` | `30` | |
 | `SESSION_TOUCH_INTERVAL_SECONDS` | `300` | |
 | `CODE_TTL_MINUTES` | `15` | |
@@ -690,7 +733,7 @@ docker compose exec api python -m app.cli seed    # demo data, password Password
 npm install && npm run dev          # frontend :5173, proxies /api to the API
 ```
 
-Demo accounts after seeding: `principal@example.com`, `manager@example.com`,
+Demo accounts after seeding: `principal@example.com`, `manager@example.com`, `treasurer@example.com`,
 `teacher1@example.com`…`teacher3@example.com`, `family1@example.com`…`family3@example.com`, all
 with `Password123!`. Codes and notifications land in Mailpit.
 
@@ -741,13 +784,13 @@ That person then signs up normally with the same address to set a password, keep
 
 ### Backups
 
-```bash
-./scripts/backup-db.sh                  # gzipped pg_dump into backups/, 14-day retention
-# 15 3 * * * cd /srv/alhidaya && ./scripts/backup-db.sh >> backups/backup.log 2>&1
-```
+The `backup` service writes a gzipped dump to `backups/` every day and keeps `BACKUP_KEEP_DAYS` days.
+`docker compose logs backup` shows each one, or `BACKUP FAILED`. `./scripts/backup-db.sh` makes one on
+demand. In development the service is off (`--profile backup` turns it on).
 
 Copy the dumps off the machine. A backup that only exists on the server it protects is not a
-backup. Restore instructions are in the script's header.
+backup. The files hold children's and payment records, so
+keep the copies private. Restore steps are at the top of `scripts/backup-loop.sh`; practise them once.
 
 ### Updating
 

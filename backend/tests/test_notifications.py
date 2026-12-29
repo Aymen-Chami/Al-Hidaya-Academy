@@ -85,6 +85,10 @@ def test_every_template_renders():
         "charges": [{"label": "October 2026", "amount": "$50.00", "due_date": "October 5, 2026"}],
         "total": "$50.00",
         "due_now": False,
+        "day": "Sunday, October 4",
+        "title": "Snow day",
+        "approved": False,
+        "children": [{"student": "Zaid Ahmed", "classes": ["Seerah"]}],
         "instructions": "Zelle",
         "sender": "Fatima Ahmed",
         "subject": "Hello",
@@ -92,6 +96,8 @@ def test_every_template_renders():
         "sunday": "October 4",
         "classes": ["Seerah"],
     }
+    digest = [{"name": "Seerah", "covered": "Badr", "homework": None, "teacher": "Aisha K."}]
+    digest[0] |= {"period": "Period 2", "children": ["Zaid"]}
     for name in TEMPLATES:
-        subject, body = render(name, samples)
+        subject, body = render(name, samples | ({"classes": digest} if name == "weekly_newsletter" else {}))
         assert subject and body and "Al Hidayah" in body

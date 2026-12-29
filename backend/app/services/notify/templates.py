@@ -100,6 +100,55 @@ def _class_cancelled(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _login_code(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"Your Al Hidayah Academy login code: {p['code']}",
+        f"Your login code is {p['code']}. It expires in {p['ttl_minutes']} minutes.\n\n"
+        "If you aren't logging in right now, someone else knows your password. Please change it." + SIGNATURE,
+    )
+
+
+def _absence_alert(p: dict[str, Any]) -> tuple[str, str]:
+    lines = "\n".join(f"- {c['student']}: {', '.join(c['classes'])}" for c in p["children"])
+    names = " and ".join(c["student"] for c in p["children"])
+    return (
+        f"Marked absent on {p['day']}: {names}",
+        f"Assalamu alaikum {p['first_name']},\n\nOn {p['day']}, we marked absent:\n{lines}\n\n"
+        "If you knew about this, there's nothing to do. If you expected them to be in class, please contact the "
+        "school right away." + SIGNATURE,
+    )
+
+
+def _weekly_newsletter(p: dict[str, Any]) -> tuple[str, str]:
+    parts = []
+    for c in p["classes"]:
+        practice = f"\nTo practice: {c['homework']}" if c["homework"] else ""
+        by = f" ({c['teacher']})" if c["teacher"] else ""
+        who = ", ".join(c["children"])
+        parts.append(f"{c['period']}: {c['name']}{by}\nFor {who}\n{c['covered']}{practice}")
+    return (
+        f"This week at Sunday School: {p['sunday']}",
+        f"Assalamu alaikum {p['first_name']},\n\nHere's what your children covered on Sunday, {p['sunday']}.\n\n"
+        + "\n\n".join(parts)
+        + SIGNATURE,
+    )
+
+
+def _announcement(p: dict[str, Any]) -> tuple[str, str]:
+    return (f"{p['title']} (Al Hidayah Academy)", p["body"] + SIGNATURE)
+
+
+def _removal_decided(p: dict[str, Any]) -> tuple[str, str]:
+    if p["approved"]:
+        body = f"As you asked, {p['student_name']} was removed from the school's system, with their records."
+    else:
+        body = (
+            f"We've kept {p['student_name']} in the school's system for now. Please message the Principal in the "
+            "app if you'd like to talk about it."
+        )
+    return (f"About your request to remove {p['student_name']}", body + SIGNATURE)
+
+
 def _payment_reminder(p: dict[str, Any]) -> tuple[str, str]:
     lines = "\n".join(f"- {c['label']}: {c['amount']}, due {c['due_date']}" for c in p["charges"])
     intro = "We haven't recorded your Sunday School tuition yet:" if p["due_now"] else "Your tuition is due soon:"
@@ -144,6 +193,11 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "enrollment_removed": _enrollment_removed,
     "class_cancelled": _class_cancelled,
     "payment_reminder": _payment_reminder,
+    "login_code": _login_code,
+    "absence_alert": _absence_alert,
+    "weekly_newsletter": _weekly_newsletter,
+    "announcement": _announcement,
+    "removal_decided": _removal_decided,
     "new_message": _new_message,
     "newsletter_reminder": _newsletter_reminder,
 }

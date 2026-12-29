@@ -80,6 +80,7 @@ async def seed(password: str) -> int:
 
         staff = {
             "principal": user("principal@example.com", "Amina", "Rahman", Role.PRINCIPAL),
+            "treasurer": user("treasurer@example.com", "Salma", "Haddad", Role.TREASURER),
             "manager": user("manager@example.com", "Omar", "Siddiqui", Role.MANAGEMENT),
             "t1": user("teacher1@example.com", "Aisha", "Khan", Role.TEACHER),
             "t2": user("teacher2@example.com", "Yusuf", "Ali", Role.TEACHER),
@@ -138,6 +139,7 @@ async def seed(password: str) -> int:
         await enrollments.approve(tx, principal, first_enrollment)
         await seed_portal(tx, principal, staff, families, class_ids, children)
 
+    print("Principal, manager and treasurer logins also ask for a code: read it at http://localhost:8025")
     print("Seeded demo data. Every account's password is:", password)
     for label, u in [*staff.items(), *((f"family{i + 1}", f) for i, f in enumerate(families))]:
         print(f"  {label:10} {u.email:26} {u.role}")
@@ -190,6 +192,22 @@ async def seed_portal(tx, principal, staff, families, class_ids, children) -> No
     for sid, stars, reason in ((zaid, 5, StarReason.CLASSWORK), (zaid, 4, StarReason.BEHAVIOR), (hana, 3, "behavior")):
         await progress.give_stars(tx, teacher, quran, sid, stars, reason)
     await progress.add_comment(tx, teacher, quran, zaid, "Zaid listens well and is reading with more confidence.")
+    await people.save_safety(
+        tx,
+        parent,
+        zaid,
+        {
+            "allergies": "Demo: peanut allergy, carries an EpiPen",
+            "contact1_name": "Yasmin Ahmed (aunt)",
+            "contact1_phone": "206-555-0100",
+            "contact2_name": "",
+            "contact2_phone": "",
+            "pickup": "Parents or aunt",
+        },
+        as_staff=False,
+    )
+    walk_in = await people.create_student(tx, principal, family_id=None, first_name="Sara", last_name="Noor")
+    await enrollments.staff_enroll(tx, principal, class_id=class_ids[4], student_id=walk_in)
     await messages.start_thread(
         tx,
         parent,

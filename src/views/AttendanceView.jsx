@@ -3,12 +3,13 @@
 // "Full sheet" is the students × dates grid the school used to keep in Excel. Every change saves
 // straight away.
 import { useCallback, useId, useState } from "react";
-import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Download, FileText, Users } from "lucide-react";
+import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Download, FileText, HeartPulse, Users } from "lucide-react";
 import { attendanceApi } from "../api/endpoints";
 import { isAdmin, useAuth } from "../auth/context";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, periodLabel, plural, schoolQuarters, toDay } from "../lib/domain";
+import { ClassSafety } from "../components/SafetyInfo";
 import { cx } from "../lib/cx";
 
 const STATUSES = Object.keys(ATTENDANCE);
@@ -225,6 +226,7 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
   const sheet = useResource(fetcher, { interval: 15000 });
   const { run } = useAction(notify);
   const [view, setView] = useState("day");
+  const [safety, setSafety] = useState(false);
   // Marks being saved, shown at once: "studentId|day" → status or null.
   const [saving, setSaving] = useState({});
 
@@ -258,7 +260,15 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
           All classes
         </button>
       </div>
-      <PageHeader eyebrow={periodLabel(cls.period)} icon={CalendarCheck} title={cls.name} description={`${cls.teacher?.label ?? "No teacher"} · Changes save right away`} />
+      <PageHeader eyebrow={periodLabel(cls.period)} icon={CalendarCheck} title={cls.name} description={`${cls.teacher?.label ?? "No teacher"} · Changes save right away`}
+        actions={
+          <button type="button" className="btn btn--ghost" aria-expanded={safety} onClick={() => setSafety((v) => !v)}>
+            <HeartPulse size={16} aria-hidden="true" />
+            Safety information
+          </button>
+        }
+      />
+      {safety && <ClassSafety classId={cls.id} />}
       <div className="attendance-toolbar">
         {dateField}
         <Segmented label="View" options={VIEWS} value={view} onChange={setView} />

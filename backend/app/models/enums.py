@@ -8,10 +8,14 @@ class Role(StrEnum):
     TEACHER = "teacher"
     MANAGEMENT = "management"
     PRINCIPAL = "principal"
+    TREASURER = "treasurer"  # records payments; no access to children, classes or accounts
 
 
 ADMIN_ROLES = frozenset({Role.MANAGEMENT, Role.PRINCIPAL})
 PRINCIPAL_ROLES = frozenset({Role.PRINCIPAL})
+TUITION_ROLES = frozenset({Role.PRINCIPAL, Role.TREASURER})
+# Must also enter a code from their email when they log in.
+LOGIN_CODE_ROLES = frozenset({Role.MANAGEMENT, Role.PRINCIPAL, Role.TREASURER})
 TEACHER_ROLES = frozenset({Role.TEACHER})
 # Who may be assigned as a class's teacher (only Role.TEACHER may self-claim).
 CAN_TEACH_ROLES = frozenset({Role.TEACHER, Role.MANAGEMENT, Role.PRINCIPAL})
@@ -75,6 +79,12 @@ class StarReason(StrEnum):
     CLASSWORK = "classwork"
 
 
+class Audience(StrEnum):
+    FAMILIES = "families"
+    STAFF = "staff"
+    EVERYONE = "everyone"
+
+
 class ThreadKind(StrEnum):
     TEACHER = "teacher"  # to one teacher; the Principal can read it
     SCHOOL = "school"  # a question for the Principal
@@ -82,6 +92,7 @@ class ThreadKind(StrEnum):
 
 class CodePurpose(StrEnum):
     SIGNUP = "signup"
+    LOGIN = "login"
     PASSWORD_RESET = "password_reset"  # noqa: S105 — not a secret
 
 

@@ -1,4 +1,5 @@
-"""Tuition. Only the Principal sees or records payments; each family sees its own."""
+"""Tuition. The Principal and the Treasurer see and record payments; only the Principal sets fees or
+changes what a family owes. Each family sees its own."""
 
 import asyncio
 from datetime import date
@@ -6,7 +7,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response, status
 
-from app.api.deps import CurrentUser, PrincipalUser, SessionDep, actor
+from app.api.deps import CurrentUser, PrincipalUser, SessionDep, TuitionUser, actor
 from app.core import clock
 from app.core.school_year import Span, month_of, quarter_of
 from app.schemas.communication import CreatedOut
@@ -57,19 +58,19 @@ async def save_tuition_settings(body: TuitionSettingsIn, user: PrincipalUser) ->
 
 
 @router.get("/tuition/families")
-async def list_billed_families(user: PrincipalUser, session: SessionDep) -> BilledFamiliesOut:
+async def list_billed_families(user: TuitionUser, session: SessionDep) -> BilledFamiliesOut:
     return BilledFamiliesOut.model_validate(await tuition.families(session))
 
 
 @router.put("/tuition/families/{family_id}/plan", status_code=status.HTTP_204_NO_CONTENT)
-async def set_family_plan(family_id: int, body: PlanIn, user: PrincipalUser) -> None:
+async def set_family_plan(family_id: int, body: PlanIn, user: TuitionUser) -> None:
     async with engine_tx() as tx:
         await engine.set_plan(tx, actor(user), family_id, body.plan)
 
 
 @router.get("/tuition/report")
 async def tuition_report(
-    user: PrincipalUser, session: SessionDep, by: By = "month", day: Containing = None
+    user: TuitionUser, session: SessionDep, by: By = "month", day: Containing = None
 ) -> TuitionReportOut:
     """Who paid and who hasn't, for one month or quarter."""
     span = _span(by, day)
@@ -80,7 +81,7 @@ async def tuition_report(
 
 @router.get("/tuition/report.pdf")
 async def tuition_report_pdf(
-    user: PrincipalUser, session: SessionDep, by: By = "month", day: Containing = None
+    user: TuitionUser, session: SessionDep, by: By = "month", day: Containing = None
 ) -> Response:
     span = _span(by, day)
     report = await tuition.report(session, span.start, span.end)
@@ -104,12 +105,12 @@ async def change_amount(charge_id: int, body: AmountIn, user: PrincipalUser) -> 
 
 
 @router.post("/tuition/charges/{charge_id}/payments", status_code=status.HTTP_201_CREATED)
-async def record_payment(charge_id: int, body: PaymentIn, user: PrincipalUser) -> CreatedOut:
+async def record_payment(charge_id: int, body: PaymentIn, user: TuitionUser) -> CreatedOut:
     async with engine_tx() as tx:
         return CreatedOut(id=await engine.record_payment(tx, actor(user), charge_id, body.model_dump()))
 
 
 @router.delete("/tuition/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_payment(payment_id: int, user: PrincipalUser) -> None:
+async def remove_payment(payment_id: int, user: TuitionUser) -> None:
     async with engine_tx() as tx:
         await engine.remove_payment(tx, actor(user), payment_id)

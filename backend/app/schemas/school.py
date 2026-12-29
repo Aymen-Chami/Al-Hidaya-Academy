@@ -1,0 +1,147 @@
+"""Safety information, removal requests, announcements, and the Excel import."""
+
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import Field, StringConstraints
+
+from app.models.enums import AttendanceStatus, Audience, Period
+from app.schemas.common import Name, Schema
+
+Text120 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+Text40 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
+Text1000 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+Required120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Required40 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=40)]
+
+
+class SafetyIn(Schema):
+    allergies: Text1000 = ""
+    contact1_name: Required120
+    contact1_phone: Required40
+    contact2_name: Text120 = ""
+    contact2_phone: Text40 = ""
+    pickup: Text1000 = ""
+
+
+class SafetyOut(Schema):
+    allergies: str
+    contact1_name: str
+    contact1_phone: str
+    contact2_name: str
+    contact2_phone: str
+    pickup: str
+    updated_at: datetime
+
+
+class ParentOut(Schema):
+    name: str
+    phone: str | None
+
+
+class ClassSafetyOut(Schema):
+    student_id: int
+    first_name: str
+    last_name: str
+    parent: ParentOut | None
+    safety: SafetyOut | None
+
+
+class RemovalRequestOut(Schema):
+    student_id: int
+    first_name: str
+    last_name: str
+    family_name: str
+    family_email: str
+    requested_at: datetime
+
+
+class RemovalDecisionIn(Schema):
+    approve: bool
+
+
+class LinkIn(Schema):
+    family_id: int
+
+
+class UnlinkedOut(Schema):
+    student_id: int
+    first_name: str
+    last_name: str
+    classes: str
+    # Families who already added a child with exactly this name.
+    suggestions: list["FamilyRef"]
+
+
+class FamilyRef(Schema):
+    id: int
+    name: str
+    email: str
+
+
+class AnnouncementIn(Schema):
+    title: Required120
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    audience: Audience
+
+
+class AnnouncementOut(Schema):
+    id: int
+    title: str
+    body: str
+    audience: Audience
+    created_at: datetime
+
+
+class AudienceCountsOut(Schema):
+    families: int
+    staff: int
+    everyone: int
+
+
+class ImportStudent(Schema):
+    first_name: Name
+    last_name: Name
+    marks: Annotated[dict[date, AttendanceStatus], Field(max_length=120)]
+
+
+class PreviewStudent(ImportStudent):
+    state: Literal["new", "known", "ambiguous"]
+
+
+class ImportTable(Schema):
+    sheet: Required120
+    period: Period
+    class_id: int | None  # null = create a class
+    students: Annotated[list[ImportStudent], Field(min_length=1, max_length=300)]
+
+
+class PreviewTable(ImportTable):
+    students: list[PreviewStudent]
+
+
+class ImportClass(Schema):
+    id: int
+    name: str
+    period: Period
+    teacher: str | None
+
+
+class ImportPreviewOut(Schema):
+    tables: list[PreviewTable]
+    classes: list[ImportClass]
+    hidden_rows: int
+    unknown_marks: dict[str, int]
+    similar_names: list[tuple[str, str]]
+
+
+class ImportIn(Schema):
+    tables: Annotated[list[ImportTable], Field(min_length=1, max_length=100)]
+
+
+class ImportResultOut(Schema):
+    classes_created: int
+    students_created: int
+    enrolled: int
+    marks_added: int
+    skipped: list[str]

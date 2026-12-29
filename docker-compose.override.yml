@@ -49,3 +49,7 @@ services:
 
   web:
     profiles: ["web"]
+
+  # Demo data needs no backups; try them with `docker compose --profile backup up -d`.
+  backup:
+    profiles: ["backup"]

@@ -6,7 +6,7 @@ from sqlalchemy import BigInteger, ForeignKey, Identity, Index, String, Text, Un
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.models.enums import ThreadKind, db_enum
+from app.models.enums import Audience, ThreadKind, db_enum
 
 
 class MessageThread(Base):
@@ -94,3 +94,16 @@ class AssistantQuestion(Base):
     answered: Mapped[bool]
     used_ai: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+
+class Announcement(Base):
+    """A message from the school to many people at once, emailed when it's posted."""
+
+    __tablename__ = "announcements"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text)
+    audience: Mapped[Audience] = mapped_column(db_enum(Audience, "announcement_audience"))
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

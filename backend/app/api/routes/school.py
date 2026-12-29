@@ -1,0 +1,148 @@
+"""Safety information, children waiting to be removed or linked, announcements, and the Excel import."""
+
+import asyncio
+
+from fastapi import APIRouter, Request, status
+from sqlalchemy import insert, select
+
+from app.api.deps import AdminUser, CanTeachUser, CurrentUser, PrincipalUser, SessionDep, actor
+from app.core import clock
+from app.core.errors import bad_request, not_found
+from app.models import announcements_t, students_t, users_t
+from app.models.enums import ADMIN_ROLES
+from app.schemas.communication import CreatedOut
+from app.schemas.school import (
+    AnnouncementIn,
+    AnnouncementOut,
+    AudienceCountsOut,
+    ClassSafetyOut,
+    ImportIn,
+    ImportPreviewOut,
+    ImportResultOut,
+    LinkIn,
+    RemovalDecisionIn,
+    RemovalRequestOut,
+    SafetyIn,
+    SafetyOut,
+    UnlinkedOut,
+)
+from app.services.attendance_xlsx import MAX_BYTES, read_workbook
+from app.services.engine import imports, people
+from app.services.engine.tx import engine_tx
+from app.services.queries import school
+
+router = APIRouter(tags=["school"])
+
+# ---------------------------------------------------------------- safety information
+
+
+@router.get("/safety/students/{student_id}")
+async def get_student_safety(student_id: int, user: CurrentUser, session: SessionDep) -> SafetyOut | None:
+    """For the parent and staff. Teachers use the class list."""
+    owner = await session.execute(select(students_t.c.family_id).where(students_t.c.id == student_id))
+    row = owner.first()
+    if row is None or (row.family_id != user.id and user.role not in ADMIN_ROLES):
+        raise not_found("Student")
+    found = await school.get_safety(session, student_id)
+    return SafetyOut.model_validate(found) if found else None
+
+
+@router.put("/safety/students/{student_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def save_student_safety(student_id: int, body: SafetyIn, user: CurrentUser) -> None:
+    async with engine_tx() as tx:
+        await people.save_safety(tx, actor(user), student_id, body.model_dump(), as_staff=user.role in ADMIN_ROLES)
+
+
+@router.get("/safety/classes/{class_id}")
+async def get_class_safety(class_id: int, user: CanTeachUser, session: SessionDep) -> list[ClassSafetyOut]:
+    teacher_id = None if user.role in ADMIN_ROLES else user.id
+    rows = await school.class_safety(session, class_id, teacher_id=teacher_id)
+    if rows is None:
+        raise not_found("Class")
+    return [ClassSafetyOut.model_validate(r) for r in rows]
+
+
+# ---------------------------------------------------------------- removal requests and linking
+
+
+@router.get("/admin/removals")
+async def list_removal_requests(user: PrincipalUser, session: SessionDep) -> list[RemovalRequestOut]:
+    return [RemovalRequestOut.model_validate(r) for r in await school.removal_requests(session)]
+
+
+@router.post("/admin/removals/{student_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def decide_removal(student_id: int, body: RemovalDecisionIn, user: PrincipalUser) -> None:
+    """Approving deletes the child with their attendance, progress and safety information."""
+    async with engine_tx() as tx:
+        await people.decide_removal(tx, actor(user), student_id, approve=body.approve)
+
+
+@router.get("/admin/unlinked-students")
+async def list_unlinked_students(user: AdminUser, session: SessionDep) -> list[UnlinkedOut]:
+    return [UnlinkedOut.model_validate(s) for s in await school.unlinked_students(session)]
+
+
+@router.post("/admin/students/{student_id}/link", status_code=status.HTTP_204_NO_CONTENT)
+async def link_student(student_id: int, body: LinkIn, user: AdminUser) -> None:
+    async with engine_tx() as tx:
+        await people.link_to_family(tx, actor(user), student_id, body.family_id)
+
+
+# ---------------------------------------------------------------- announcements
+
+
+@router.get("/announcements")
+async def list_announcements(user: CurrentUser, session: SessionDep) -> list[AnnouncementOut]:
+    rows = await school.announcements_for(session, user.id, is_admin=user.role in ADMIN_ROLES)
+    return [AnnouncementOut.model_validate(r) for r in rows]
+
+
+@router.get("/announcements/audiences")
+async def count_audiences(user: AdminUser, session: SessionDep) -> AudienceCountsOut:
+    """How many people each choice would email."""
+    return AudienceCountsOut.model_validate(await school.audience_counts(session))
+
+
+@router.post("/announcements", status_code=status.HTTP_201_CREATED)
+async def post_announcement(body: AnnouncementIn, user: AdminUser) -> CreatedOut:
+    """Shows it in the app and emails everyone it's for. It can't be taken back."""
+    async with engine_tx() as tx:
+        values = {**body.model_dump(), "author_id": user.id, "created_at": clock.utcnow()}
+        stmt = insert(announcements_t).values(**values).returning(announcements_t.c.id)
+        announcement_id = (await tx.session.execute(stmt)).scalar_one()
+        people_for = select(users_t.c.email).where(school.in_audience(body.audience))
+        emails = (await tx.session.execute(people_for)).scalars().all()
+        for email in emails:
+            tx.email(email, "announcement", title=body.title, body=body.body)
+        tx.audit(
+            actor(user),
+            "announcement.posted",
+            "announcement",
+            announcement_id,
+            audience=body.audience.value,
+            emailed=len(emails),
+        )
+    return CreatedOut(id=announcement_id)
+
+
+# ---------------------------------------------------------------- Excel import
+
+
+@router.post("/admin/import/preview")
+async def preview_import(request: Request, user: PrincipalUser, session: SessionDep) -> ImportPreviewOut:
+    """Send the .xlsx file as the request body. Nothing is saved; the file isn't kept."""
+    content = bytearray()
+    async for chunk in request.stream():
+        content += chunk
+        if len(content) > MAX_BYTES:
+            raise bad_request("FILE_TOO_LARGE", "That file is too large. The limit is 5 MB.")
+    book = await asyncio.to_thread(read_workbook, bytes(content))
+    return ImportPreviewOut.model_validate(await imports.preview(session, book))
+
+
+@router.post("/admin/import")
+async def run_import(body: ImportIn, user: PrincipalUser) -> ImportResultOut:
+    """Imports the (possibly adjusted) preview. All or nothing, except students reported as skipped."""
+    async with engine_tx() as tx:
+        result = await imports.run_import(tx, actor(user), body.model_dump()["tables"])
+    return ImportResultOut.model_validate(result)

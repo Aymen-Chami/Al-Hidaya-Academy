@@ -148,3 +148,4 @@ class AlertsOut(Schema):
     messages: int
     payments: int
     newsletters: int
+    removals: int  # children the Principal is asked to remove

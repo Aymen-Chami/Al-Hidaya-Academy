@@ -2,17 +2,18 @@
 // or deactivates people (the server enforces this). A prepared account is activated when the
 // person signs up with that email — they keep the role set here.
 import { useCallback, useId, useState } from "react";
-import { MailPlus, ShieldAlert, UserPlus, Users } from "lucide-react";
+import { FileUp, MailPlus, ShieldAlert, UserPlus, Users } from "lucide-react";
 import { adminApi } from "../api/endpoints";
 import { ROLE_LABELS, isPrincipal, useAuth } from "../auth/context";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented } from "../components/ui";
 import { useAction, useDebounced, useResource } from "../lib/hooks";
 import { formatDate, fullName } from "../lib/domain";
 import { cx } from "../lib/cx";
+import UnlinkedChildren from "../components/UnlinkedChildren";
 
-const ROLES = ["family", "teacher", "management", "principal"];
+const ROLES = ["family", "teacher", "treasurer", "management", "principal"];
 
-export default function PeopleView({ notify }) {
+export default function PeopleView({ notify, navigate }) {
   const { user } = useAuth();
   const principal = isPrincipal(user);
   const [role, setRole] = useState("all");
@@ -30,6 +31,14 @@ export default function PeopleView({ notify }) {
         icon={Users}
         title="Accounts"
         description="Families, teachers and staff. Add a teacher here, then they sign up with the same email to set a password."
+        actions={
+          principal && (
+            <button type="button" className="btn btn--ghost" onClick={() => navigate("import")}>
+              <FileUp size={16} aria-hidden="true" />
+              Import from Excel
+            </button>
+          )
+        }
       />
 
       {principal ? (
@@ -61,6 +70,8 @@ export default function PeopleView({ notify }) {
           Only the Principal can add accounts or change roles.
         </p>
       )}
+
+      <UnlinkedChildren notify={notify} />
 
       <div className="queue-toolbar">
         <Segmented

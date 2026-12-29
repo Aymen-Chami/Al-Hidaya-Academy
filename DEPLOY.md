@@ -123,18 +123,18 @@ docker compose -f docker-compose.yml exec api python -m app.cli send-test-email 
 
 ## 7. Backups
 
-The whole database lives in the `pgdata` Docker volume. Back it up from day one:
+The whole database lives in the `pgdata` Docker volume. The `backup` service saves a gzipped copy to
+`backups/` every day and keeps 14 days (`BACKUP_KEEP_DAYS`). Check it on day one:
 
 ```bash
-crontab -e
-# 15 3 * * * cd /srv/alhidaya && ./scripts/backup-db.sh >> backups/backup.log 2>&1
+docker compose -f docker-compose.yml logs backup
+ls -lh backups
 ```
 
-That writes a nightly gzipped dump to `backups/` and keeps 14 days. Copy them off the machine —
-`aws s3 sync backups/ s3://your-bucket/alhidaya/` — because a backup that only exists on the
-server it protects is not a backup.
+Copy them off the machine, for example `aws s3 sync backups/ s3://your-bucket/alhidaya/` to a private
+bucket, because a backup that only exists on the server it protects is not a backup.
 
-Restoring is in the header of `scripts/backup-db.sh`.
+Restore steps are at the top of `scripts/backup-loop.sh`. Practise once before you need them.
 
 ## 8. Updating
 

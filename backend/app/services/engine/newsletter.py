@@ -7,9 +7,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
 from app.core.errors import DomainError
-from app.models import newsletters_t, reminders_sent_t, users_t
+from app.models import classes_t, enrollments_t, newsletters_t, students_t, users_t
+from app.models.enums import ACTIVE_STATUSES
+from app.models.user import teacher_label
 from app.services.engine.progress import require_teaching
-from app.services.engine.tx import Actor, EngineTx
+from app.services.engine.tx import Actor, EngineTx, first_time
 from app.services.queries.newsletter import newsletter_status
 
 TUESDAY = 1
@@ -50,14 +52,7 @@ async def remind_teachers(tx: EngineTx) -> int:
             users_t.c.id.in_(missing), users_t.c.is_active.is_(True)
         )
     ):
-        key = f"newsletter:{sunday}:{t.id}"
-        first_time = await tx.session.execute(
-            pg_insert(reminders_sent_t)
-            .values(key=key, created_at=clock.utcnow())
-            .on_conflict_do_nothing()
-            .returning(reminders_sent_t.c.key)
-        )
-        if first_time.first() is None:
+        if not await first_time(tx, f"newsletter:{sunday}:{t.id}"):
             continue
         tx.email(
             t.email,
@@ -67,4 +62,70 @@ async def remind_teachers(tx: EngineTx) -> int:
             classes=missing[t.id],
         )
         sent += 1
+    return sent
+
+
+async def email_newsletters(tx: EngineTx) -> int:
+    """On Wednesday morning, one email per family with what was covered on Sunday in the periods their own
+    children attend, naming the child under each.
+
+    Newsletters written later are in the app only. Runs through Thursday after downtime."""
+    now = clock.school_now()
+    if now.weekday() not in (TUESDAY + 1, TUESDAY + 2) or now.hour < REMIND_FROM_HOUR:
+        return 0
+    sunday = last_sunday(now.date())
+    teacher = users_t.alias("teacher")
+    rows = await tx.session.execute(
+        select(
+            users_t.c.id,
+            users_t.c.email,
+            users_t.c.first_name,
+            students_t.c.first_name.label("child"),
+            classes_t.c.id.label("class_id"),
+            classes_t.c.name,
+            classes_t.c.period,
+            newsletters_t.c.covered,
+            newsletters_t.c.homework,
+            teacher.c.first_name.label("t_first"),
+            teacher.c.last_name.label("t_last"),
+            teacher.c.display_name.label("t_display"),
+        )
+        .join(students_t, students_t.c.family_id == users_t.c.id)
+        .join(enrollments_t, enrollments_t.c.student_id == students_t.c.id)
+        .join(classes_t, classes_t.c.id == enrollments_t.c.class_id)
+        .join(newsletters_t, newsletters_t.c.class_id == classes_t.c.id)
+        .outerjoin(teacher, teacher.c.id == newsletters_t.c.author_id)
+        .where(
+            newsletters_t.c.sunday == sunday,
+            enrollments_t.c.status.in_(ACTIVE_STATUSES),
+            users_t.c.is_active.is_(True),
+        )
+        .order_by(users_t.c.id, classes_t.c.period, classes_t.c.id, students_t.c.id)
+    )
+    families: dict[int, dict] = {}
+    for r in rows:
+        family = families.setdefault(r.id, {"email": r.email, "first_name": r.first_name, "classes": {}})
+        entry = family["classes"].setdefault(
+            r.class_id,
+            {
+                "name": r.name,
+                "period": r.period.label,
+                "children": [],
+                "covered": r.covered,
+                "homework": r.homework,
+                "teacher": teacher_label(r.t_first, r.t_last, r.t_display) if r.t_first else None,
+            },
+        )
+        entry["children"].append(r.child)
+    sent = 0
+    for family_id, family in families.items():
+        if await first_time(tx, f"family-newsletter:{sunday}:{family_id}"):
+            tx.email(
+                family["email"],
+                "weekly_newsletter",
+                first_name=family["first_name"],
+                sunday=f"{sunday:%B} {sunday.day}",
+                classes=list(family["classes"].values()),
+            )
+            sent += 1
     return sent

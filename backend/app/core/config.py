@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     code_max_per_hour: int = 5
     completion_token_ttl_minutes: int = 30
 
+    # Principal, management and treasurer logins also need a code sent to their email.
+    staff_login_codes: bool = True
     login_failures_before_backoff: int = 5
     login_backoff_base_seconds: int = 30
     login_backoff_max_seconds: int = 900

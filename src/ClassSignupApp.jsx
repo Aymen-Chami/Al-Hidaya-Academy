@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   LogIn,
   LogOut,
+  Megaphone,
   MessageCircle,
   Newspaper,
   ShieldAlert,
@@ -27,6 +28,7 @@ import { ADMIN_ROLES, ROLE_LABELS, homeRouteFor, isAdmin, isPrincipal, isTeacher
 import { EmptyState, LoadingState, Toast } from "./components/ui";
 import { cx } from "./lib/cx";
 import { useHashRoute, useResource } from "./lib/hooks";
+import AnnouncementsView from "./views/AnnouncementsView";
 import AnswersView from "./views/AnswersView";
 import ApprovalsView from "./views/ApprovalsView";
 import AskView from "./views/AskView";
@@ -35,6 +37,7 @@ import AuthView from "./views/AuthView";
 import ChildrenView from "./views/ChildrenView";
 import FamilyNewsletterView from "./views/FamilyNewsletterView";
 import FamilyProgressView from "./views/FamilyProgressView";
+import ImportView from "./views/ImportView";
 import ManageView from "./views/ManageView";
 import MessagesView from "./views/MessagesView";
 import MyPaymentsView from "./views/MyPaymentsView";
@@ -61,9 +64,11 @@ const ROUTES = {
   people: { view: PeopleView, roles: ADMIN_ROLES },
   progress: { view: ProgressView, roles: ["teacher", ...ADMIN_ROLES] },
   newsletter: { view: NewsletterView, roles: ["teacher", ...ADMIN_ROLES] },
-  payments: { view: PaymentsView, roles: ["principal"] },
+  payments: { view: PaymentsView, roles: ["principal", "treasurer"] },
+  import: { view: ImportView, roles: ["principal"] },
   answers: { view: AnswersView, roles: ["principal"] },
   messages: { view: MessagesView, auth: true },
+  announcements: { view: AnnouncementsView, auth: true },
   // A parent's own pages (staff can be parents too; they reach these from the account menu).
   "my-progress": { view: FamilyProgressView, auth: true },
   "my-payments": { view: MyPaymentsView, auth: true },
@@ -143,7 +148,7 @@ function AppShell() {
   return (
     <div className="app">
       <div className="app-panel">
-        <Header user={user} route={route} navigate={navigate} badges={{ approvals: pendingCount, ...alerts.data }} onLogout={async () => {
+        <Header user={user} route={route} navigate={navigate} badges={{ ...alerts.data, approvals: pendingCount + (alerts.data?.removals ?? 0) }} onLogout={async () => {
           await logout();
           navigate("");
           notify("You're logged out.");
@@ -167,6 +172,7 @@ function navItems(user, badges) {
   const messages = { route: "messages", label: "Messages", icon: MessageCircle, badge: badges.messages };
   const attendance = { route: "attendance", label: "Attendance", icon: CalendarCheck };
   const progress = { route: "progress", label: "Progress", icon: TrendingUp };
+  const announcements = { route: "announcements", label: "Announcements", icon: Megaphone };
   if (!user) return [schedule];
   if (isAdmin(user)) {
     return [
@@ -176,6 +182,7 @@ function navItems(user, badges) {
       progress,
       isPrincipal(user) && { route: "payments", label: "Payments", icon: CreditCard },
       messages,
+      announcements,
       { route: "newsletter", label: "Newsletter", icon: Newspaper },
       isPrincipal(user) && { route: "answers", label: "Answers", icon: CircleHelp },
       { route: "people", label: "People", icon: Users },
@@ -189,10 +196,12 @@ function navItems(user, badges) {
       progress,
       { route: "newsletter", label: "Newsletter", icon: Newspaper, badge: badges.newsletters },
       messages,
+      announcements,
       schedule,
     ];
   }
-  return [...familyItems(badges), messages, { route: "ask", label: "Ask", icon: CircleHelp }, schedule];
+  if (user.role === "treasurer") return [{ route: "payments", label: "Payments", icon: CreditCard }, messages, announcements, schedule];
+  return [...familyItems(badges), messages, announcements, { route: "ask", label: "Ask", icon: CircleHelp }, schedule];
 }
 
 const familyItems = (badges) => [

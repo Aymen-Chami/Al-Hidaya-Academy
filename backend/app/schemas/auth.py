@@ -34,6 +34,7 @@ class SignupCompleteIn(Schema):
 class LoginIn(Schema):
     email: Email
     password: str = Field(min_length=1, max_length=128)
+    code: Code | None = None  # staff only, after a CODE_REQUIRED response
 
 
 class ResetCompleteIn(Schema):

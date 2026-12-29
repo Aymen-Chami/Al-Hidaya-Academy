@@ -1,6 +1,7 @@
 from app.models.attendance import AttendanceRecord, YearArchive
 from app.models.auth import EmailCode, UserSession
 from app.models.communication import (
+    Announcement,
     AssistantQuestion,
     MessageThread,
     Newsletter,
@@ -13,7 +14,7 @@ from app.models.enrollment import Enrollment, WaitlistEntry
 from app.models.outbox import AuditEvent, OutboxEmail
 from app.models.progress import ClassSkill, PointRedemption, SkillEntry, StarAward, TeacherComment
 from app.models.school_class import SchoolClass
-from app.models.student import Student
+from app.models.student import Student, StudentSafety
 from app.models.tuition import FamilyPlan, Payment, TuitionCharge, TuitionSettings
 from app.models.user import User
 
@@ -29,6 +30,8 @@ outbox_t = OutboxEmail.__table__
 audit_t = AuditEvent.__table__
 attendance_t = AttendanceRecord.__table__
 archives_t = YearArchive.__table__
+safety_t = StudentSafety.__table__
+announcements_t = Announcement.__table__
 tuition_settings_t = TuitionSettings.__table__
 family_plans_t = FamilyPlan.__table__
 charges_t = TuitionCharge.__table__
@@ -47,6 +50,7 @@ answers_t = SchoolAnswer.__table__
 assistant_questions_t = AssistantQuestion.__table__
 
 __all__ = [
+    "Announcement",
     "AssistantQuestion",
     "AttendanceRecord",
     "AuditEvent",
@@ -65,6 +69,7 @@ __all__ = [
     "SkillEntry",
     "StarAward",
     "Student",
+    "StudentSafety",
     "TeacherComment",
     "ThreadMessage",
     "ThreadRead",
@@ -74,6 +79,7 @@ __all__ = [
     "UserSession",
     "WaitlistEntry",
     "YearArchive",
+    "announcements_t",
     "answers_t",
     "archives_t",
     "assistant_questions_t",
@@ -91,6 +97,7 @@ __all__ = [
     "payments_t",
     "redemptions_t",
     "reminders_sent_t",
+    "safety_t",
     "sessions_t",
     "skill_entries_t",
     "skills_t",

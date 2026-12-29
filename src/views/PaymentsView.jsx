@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { CreditCard, Download, Pencil, Plus, Settings2, Trash2, Users } from "lucide-react";
 import { tuitionApi } from "../api/endpoints";
+import { isPrincipal, useAuth } from "../auth/context";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, parseUsd, plural, schoolYear, toDay, usd } from "../lib/domain";
@@ -14,14 +15,15 @@ const TABS = [
 ];
 
 export default function PaymentsView({ notify }) {
+  const principal = isPrincipal(useAuth().user);
   const [tab, setTab] = useState("report");
   return (
     <div className="page">
-      <PageHeader eyebrow="Principal" icon={CreditCard} title="Payments" description="Record each payment you receive. Until you do, parents keep getting reminder emails." />
+      <PageHeader eyebrow="Tuition" icon={CreditCard} title="Payments" description="Record each payment you receive. Until you do, parents keep getting reminder emails." />
       <div className="page-tabs">
-        <Segmented label="Section" options={TABS} value={tab} onChange={setTab} />
+        <Segmented label="Section" options={principal ? TABS : TABS.filter((t) => t.value !== "fees")} value={tab} onChange={setTab} />
       </div>
-      {tab === "report" && <Report notify={notify} onSetUp={() => setTab("fees")} />}
+      {tab === "report" && <Report notify={notify} onSetUp={principal ? () => setTab("fees") : null} />}
       {tab === "families" && <Families notify={notify} />}
       {tab === "fees" && <Fees notify={notify} onSaved={() => setTab("report")} />}
     </div>
@@ -51,11 +53,13 @@ function Report({ notify, onSetUp }) {
     return (
       <EmptyState
         icon={Settings2}
-        title="Set the fees first"
+        title={onSetUp ? "Set the fees first" : "The Principal hasn't set the fees yet"}
         action={
-          <button type="button" className="btn btn--primary" onClick={onSetUp}>
-            Set the fees
-          </button>
+          onSetUp && (
+            <button type="button" className="btn btn--primary" onClick={onSetUp}>
+              Set the fees
+            </button>
+          )
         }
       >
         Once you save the monthly and quarterly fees, each family with an approved child is billed automatically.
@@ -123,7 +127,7 @@ function Report({ notify, onSetUp }) {
             {shown.length === 0 && <p className="muted">No families here.</p>}
             <ul className="rows">
               {shown.map((c) => (
-                <Charge key={c.id} charge={c} notify={notify} reload={report.reload} />
+                <Charge key={c.id} canChangeAmount={!!onSetUp} charge={c} notify={notify} reload={report.reload} />
               ))}
             </ul>
           </section>
@@ -133,7 +137,7 @@ function Report({ notify, onSetUp }) {
   );
 }
 
-function Charge({ charge: c, notify, reload }) {
+function Charge({ charge: c, canChangeAmount, notify, reload }) {
   const [open, setOpen] = useState(null); // "pay" | "amount" | a payment being removed
   const { run, busy } = useAction(notify);
   const close = () => {
@@ -170,10 +174,12 @@ function Charge({ charge: c, notify, reload }) {
             Record payment
           </button>
         )}
-        <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen(open === "amount" ? null : "amount")} aria-expanded={open === "amount"}>
-          <Pencil size={15} aria-hidden="true" />
-          Change amount
-        </button>
+        {canChangeAmount && (
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen(open === "amount" ? null : "amount")} aria-expanded={open === "amount"}>
+            <Pencil size={15} aria-hidden="true" />
+            Change amount
+          </button>
+        )}
       </div>
       {open === "pay" && <PaymentForm charge={c} busy={busy === "pay"} onSubmit={(fields) => run("pay", () => tuitionApi.pay(c.id, fields), { success: "Payment recorded." }).then((ok) => ok && close())} />}
       {open === "amount" && (

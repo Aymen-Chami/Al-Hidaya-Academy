@@ -1,5 +1,5 @@
 // One function per backend endpoint (FastAPI, /api/v1). Grouped by audience.
-import { downloadFile, request } from "./client";
+import { downloadFile, request, uploadFile } from "./client";
 
 const post = (path, body) => request(path, { method: "POST", body: body ?? {} });
 const patch = (path, body) => request(path, { method: "PATCH", body });
@@ -8,7 +8,7 @@ const del = (path) => request(path, { method: "DELETE" });
 
 export const authApi = {
   me: () => request("/auth/me"),
-  login: (email, password) => post("/auth/login", { email, password }),
+  login: (email, password, code = null) => post("/auth/login", { email, password, code }),
   logout: () => post("/auth/logout"),
   signupRequestCode: (email) => post("/auth/signup/request-code", { email }),
   signupVerifyCode: (email, code) => post("/auth/signup/verify-code", { email, code }),
@@ -29,7 +29,9 @@ export const familyApi = {
   students: () => request("/me/students"),
   addStudent: (first_name, last_name) => post("/me/students", { first_name, last_name }),
   updateStudent: (id, fields) => patch(`/me/students/${id}`, fields),
+  // -> { removed }: false means the child has school records and the Principal was asked instead
   removeStudent: (id) => del(`/me/students/${id}`),
+  cancelRemoval: (id) => del(`/me/students/${id}/removal-request`),
   overview: () => request("/me/overview"),
   attendance: () => request("/me/attendance"),
   enroll: (student_id, class_id) => post("/enrollments", { student_id, class_id }),
@@ -141,4 +143,29 @@ export const assistantApi = {
   addAnswer: (fields) => post("/assistant/answers", fields),
   updateAnswer: (id, fields) => put(`/assistant/answers/${id}`, fields),
   removeAnswer: (id) => del(`/assistant/answers/${id}`),
+};
+
+export const safetyApi = {
+  student: (id) => request(`/safety/students/${id}`),
+  save: (id, fields) => put(`/safety/students/${id}`, fields),
+  classList: (classId) => request(`/safety/classes/${classId}`),
+};
+
+export const announcementsApi = {
+  list: () => request("/announcements"),
+  audiences: () => request("/announcements/audiences"),
+  post: (fields) => post("/announcements", fields),
+};
+
+// Children waiting for a decision, and children without a parent account.
+export const childrenAdminApi = {
+  removals: () => request("/admin/removals"),
+  decideRemoval: (studentId, approve) => post(`/admin/removals/${studentId}`, { approve }),
+  unlinked: () => request("/admin/unlinked-students"),
+  link: (studentId, family_id) => post(`/admin/students/${studentId}/link`, { family_id }),
+};
+
+export const importApi = {
+  preview: (file) => uploadFile("/admin/import/preview", file),
+  run: (tables) => post("/admin/import", { tables }),
 };

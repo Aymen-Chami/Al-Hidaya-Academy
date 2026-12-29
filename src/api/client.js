@@ -52,7 +52,10 @@ export async function downloadFile(path, query, fallbackName) {
   return name;
 }
 
-export async function request(path, { method = "GET", body, query, signal } = {}) {
+// Sends a file as the raw request body.
+export const uploadFile = (path, file) => request(path, { method: "POST", file });
+
+export async function request(path, { method = "GET", body, file, query, signal } = {}) {
   let url = BASE + path;
   if (query) {
     const params = new URLSearchParams();
@@ -68,8 +71,8 @@ export async function request(path, { method = "GET", body, query, signal } = {}
     res = await fetch(url, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: file ? { Accept: "application/json", "Content-Type": "application/octet-stream" } : body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal,
     });
   } catch (e) {

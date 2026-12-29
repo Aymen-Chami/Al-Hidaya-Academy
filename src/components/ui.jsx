@@ -411,12 +411,12 @@ export function CrownBadge({ priority, onClick, busy }) {
 }
 
 // Inline "are you sure?" — focus starts on Cancel so a stray Enter can't destroy anything.
-export function ConfirmStrip({ title, body, confirmLabel = "Delete", cancelLabel = "Cancel", onConfirm, onCancel, busy }) {
+export function ConfirmStrip({ title, body, confirmLabel = "Delete", cancelLabel = "Cancel", icon: Icon = Trash2, onConfirm, onCancel, busy }) {
   const titleId = useId();
   return (
     <div className="confirm-strip" role="alertdialog" aria-labelledby={titleId} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
       <span className="confirm-strip__icon" aria-hidden="true">
-        <Trash2 size={18} />
+        <Icon size={18} />
       </span>
       <div className="confirm-strip__text">
         <p id={titleId} className="confirm-strip__title">

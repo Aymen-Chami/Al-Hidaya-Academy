@@ -3,7 +3,8 @@ worker; each step remembers what it has done, so running it again (or in two pro
 
 import logging
 
-from app.services.engine.newsletter import remind_teachers
+from app.services.engine.attendance import send_absence_alerts
+from app.services.engine.newsletter import email_newsletters, remind_teachers
 from app.services.engine.tuition import send_reminders, sync_charges
 from app.services.engine.tx import engine_tx
 
@@ -11,7 +12,7 @@ log = logging.getLogger(__name__)
 
 
 async def run_scheduled() -> None:
-    for job in (sync_charges, send_reminders, remind_teachers):
+    for job in (sync_charges, send_reminders, remind_teachers, email_newsletters, send_absence_alerts):
         try:  # one failing job mustn't stop the others
             async with engine_tx() as tx:
                 await job(tx)

@@ -36,6 +36,7 @@ from app.services.engine.newsletter import last_sunday, save_newsletter
 from app.services.engine.tx import engine_tx
 from app.services.queries import messages, tuition
 from app.services.queries.newsletter import family_newsletters, newsletter_status
+from app.services.queries.school import removal_requests
 
 router = APIRouter(tags=["communication"])
 
@@ -165,4 +166,9 @@ async def my_alerts(user: CurrentUser, session: SessionDep) -> AlertsOut:
     if user.role == Role.TEACHER:
         rows = await newsletter_status(session, last_sunday(clock.school_today()), teacher_id=user.id)
         missing = sum(r["missing"] for r in rows)
-    return AlertsOut(messages=await messages.unread_count(session, user), payments=owed, newsletters=missing)
+    return AlertsOut(
+        messages=await messages.unread_count(session, user),
+        payments=owed,
+        newsletters=missing,
+        removals=len(await removal_requests(session)) if user.role == Role.PRINCIPAL else 0,
+    )

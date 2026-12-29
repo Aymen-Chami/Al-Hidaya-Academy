@@ -6,6 +6,7 @@ import { familyApi } from "../api/endpoints";
 import { ActionButton, ConfirmStrip, CrownBadge, AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, PeriodMedallion, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { ATTENDANCE, formatDate, formatDay, nextPriority, periodLabel } from "../lib/domain";
+import SafetyInfo from "../components/SafetyInfo";
 import AddChildForm from "../components/AddChildForm";
 
 export default function ChildrenView({ notify, navigate }) {
@@ -118,12 +119,29 @@ function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
       {confirming && (
         <ConfirmStrip
           title={`Remove ${s.first_name} ${s.last_name}?`}
-          body={hasClasses ? "This also cancels their class requests and waitlist places and erases their attendance. This can't be undone." : "This can't be undone."}
+          body="If they have attendance or progress records, we'll ask the Principal first. Otherwise they're removed right away, along with any class requests. That can't be undone."
           confirmLabel="Remove child"
           busy={busy === `remove-${s.id}`}
           onCancel={() => setConfirming(false)}
-          onConfirm={() => run(`remove-${s.id}`, () => familyApi.removeStudent(s.id), { success: `${s.first_name} was removed.`, after: reload })}
+          onConfirm={() =>
+            run(`remove-${s.id}`, () => familyApi.removeStudent(s.id), {
+              success: (r) => (r.removed ? `${s.first_name} was removed.` : "The Principal was asked to remove them."),
+              after: () => {
+                setConfirming(false);
+                reload();
+              },
+            })
+          }
         />
+      )}
+
+      {s.removal_requested_at && (
+        <div className="notice">
+          You asked to remove {s.first_name} on {formatDate(s.removal_requested_at)}. The Principal will decide, because {s.first_name} has school records.{" "}
+          <button type="button" className="btn btn--link" disabled={busy === `keep-${s.id}`} onClick={() => run(`keep-${s.id}`, () => familyApi.cancelRemoval(s.id), { success: "Request cancelled.", after: reload })}>
+            Cancel the request
+          </button>
+        </div>
       )}
 
       {!hasClasses ? (
@@ -191,6 +209,7 @@ function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
           ))}
         </ul>
       )}
+      <SafetyInfo student={s} run={run} busy={busy} />
       {attendance.length > 0 && <ChildAttendance records={attendance} />}
     </article>
   );

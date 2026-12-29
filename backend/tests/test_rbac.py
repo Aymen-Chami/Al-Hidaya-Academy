@@ -9,10 +9,11 @@ import pytest
 from app.models.enums import Role
 from tests import factories as f
 
-ALL = frozenset({"anon", "family", "teacher", "management", "principal"})
+ALL = frozenset({"anon", "family", "teacher", "treasurer", "management", "principal"})
 AUTH = ALL - {"anon"}
 ADMIN = frozenset({"management", "principal"})
 PRINCIPAL = frozenset({"principal"})
+TUITION = frozenset({"principal", "treasurer"})
 TEACHER = frozenset({"teacher"})
 CAN_TEACH = frozenset({"teacher", "management", "principal"})
 
@@ -74,16 +75,29 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/admin/year-reset"): PRINCIPAL,
     ("GET", "/admin/archives"): PRINCIPAL,
     ("GET", "/admin/archives/{archive_id}/pdf"): PRINCIPAL,
+    ("DELETE", "/me/students/{student_id}/removal-request"): AUTH,
+    ("GET", "/safety/students/{student_id}"): AUTH,
+    ("PUT", "/safety/students/{student_id}"): AUTH,
+    ("GET", "/safety/classes/{class_id}"): CAN_TEACH,
+    ("GET", "/admin/removals"): PRINCIPAL,
+    ("POST", "/admin/removals/{student_id}"): PRINCIPAL,
+    ("GET", "/admin/unlinked-students"): ADMIN,
+    ("POST", "/admin/students/{student_id}/link"): ADMIN,
+    ("GET", "/announcements"): AUTH,
+    ("GET", "/announcements/audiences"): ADMIN,
+    ("POST", "/announcements"): ADMIN,
+    ("POST", "/admin/import/preview"): PRINCIPAL,
+    ("POST", "/admin/import"): PRINCIPAL,
     ("GET", "/me/payments"): AUTH,
     ("GET", "/tuition/settings"): PRINCIPAL,
     ("PUT", "/tuition/settings"): PRINCIPAL,
-    ("GET", "/tuition/families"): PRINCIPAL,
-    ("PUT", "/tuition/families/{family_id}/plan"): PRINCIPAL,
-    ("GET", "/tuition/report"): PRINCIPAL,
-    ("GET", "/tuition/report.pdf"): PRINCIPAL,
+    ("GET", "/tuition/families"): TUITION,
+    ("PUT", "/tuition/families/{family_id}/plan"): TUITION,
+    ("GET", "/tuition/report"): TUITION,
+    ("GET", "/tuition/report.pdf"): TUITION,
     ("PATCH", "/tuition/charges/{charge_id}"): PRINCIPAL,
-    ("POST", "/tuition/charges/{charge_id}/payments"): PRINCIPAL,
-    ("DELETE", "/tuition/payments/{payment_id}"): PRINCIPAL,
+    ("POST", "/tuition/charges/{charge_id}/payments"): TUITION,
+    ("DELETE", "/tuition/payments/{payment_id}"): TUITION,
     ("GET", "/progress/classes/{class_id}"): CAN_TEACH,
     ("POST", "/progress/classes/{class_id}/skills"): CAN_TEACH,
     ("DELETE", "/progress/skills/{skill_id}"): CAN_TEACH,

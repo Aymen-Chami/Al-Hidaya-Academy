@@ -20,7 +20,7 @@ export default function NewsletterView({ notify, onChanged }) {
   const missing = (classes.data ?? []).filter((c) => c.missing).length;
   return (
     <div className="page">
-      <PageHeader eyebrow="Newsletter" icon={Newspaper} title="Weekly newsletter" description="Tell families what each class covered on Sunday. Teachers who haven't written theirs get an email on Tuesday morning." />
+      <PageHeader eyebrow="Newsletter" icon={Newspaper} title="Weekly newsletter" description="Write one entry for each period you teach. On Wednesday morning, each family gets one email with only the periods their own children attend. Teachers who haven't written theirs are reminded on Tuesday." />
       <Field label="Week of" className="page-tabs page-tabs--field">
         <select className="input" value={sunday} onChange={(e) => setSunday(e.target.value)}>
           {sundays.map((s) => (

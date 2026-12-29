@@ -109,4 +109,6 @@ async def test_children_not_in_the_class_are_refused_and_removal_still_works(app
         dup = [await c.post(f"{V1}/progress/classes/{cls}/skills", json={"name": n}) for n in ("Reading", "reading")]
         assert [r.status_code for r in dup] == [201, 409]
     async with await f.login(app, fam) as c:
-        assert (await c.delete(f"{V1}/me/students/{kid}")).status_code == 204
+        assert (await c.delete(f"{V1}/me/students/{kid}")).json() == {"removed": False}
+    async with await f.login(app, await f.create_user(Role.PRINCIPAL)) as c:
+        assert (await c.post(f"{V1}/admin/removals/{kid}", json={"approve": True})).status_code == 204

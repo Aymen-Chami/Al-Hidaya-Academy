@@ -11,7 +11,13 @@ async def list_students(session: AsyncSession, family_id: int) -> list[dict]:
     rows = (
         (
             await session.execute(
-                select(students_t.c.id, students_t.c.first_name, students_t.c.last_name, students_t.c.created_at)
+                select(
+                    students_t.c.id,
+                    students_t.c.first_name,
+                    students_t.c.last_name,
+                    students_t.c.created_at,
+                    students_t.c.removal_requested_at,
+                )
                 .where(students_t.c.family_id == family_id)
                 .order_by(students_t.c.id)
             )

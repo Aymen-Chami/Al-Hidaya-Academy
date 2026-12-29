@@ -19,6 +19,7 @@ from app.api.routes import (
     family,
     health,
     progress,
+    school,
     teacher,
     tuition,
 )
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
         tuition,
         progress,
         communication,
+        school,
     ):
         api.include_router(module.router)
     app.include_router(api)

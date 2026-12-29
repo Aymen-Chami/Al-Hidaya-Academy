@@ -7,10 +7,16 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
 from app.core.errors import DomainError, not_found
-from app.models import attendance_t, enrollments_t
+from app.models import attendance_t, classes_t, enrollments_t, students_t, users_t
 from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES, AttendanceStatus
 from app.services.engine import queries as q
-from app.services.engine.tx import Actor, EngineTx
+from app.services.engine.tx import Actor, EngineTx, first_time
+
+ALERT_AFTER = timedelta(minutes=15)
+
+
+def absence_key(student_id: int, day: date) -> str:
+    return f"absent:{day}:{student_id}"
 
 
 async def save_marks(
@@ -72,3 +78,50 @@ async def save_marks(
         day=day.isoformat(),
         marks={str(sid): status.value if status else None for sid, status in marks.items()},
     )
+
+
+async def send_absence_alerts(tx: EngineTx) -> int:
+    """Emails a parent the day their child is marked absent: once per child and day, one email per
+    family. Waits a little after the last change, so a slip of the finger can be put right first."""
+    now = clock.utcnow()
+    today = clock.school_today()
+    rows = await tx.session.execute(
+        select(
+            attendance_t.c.student_id,
+            attendance_t.c.day,
+            students_t.c.first_name.label("child"),
+            students_t.c.last_name.label("child_last"),
+            classes_t.c.name,
+            users_t.c.id.label("family_id"),
+            users_t.c.email,
+            users_t.c.first_name,
+        )
+        .join(students_t, students_t.c.id == attendance_t.c.student_id)
+        .join(users_t, users_t.c.id == students_t.c.family_id)
+        .join(classes_t, classes_t.c.id == attendance_t.c.class_id)
+        .where(
+            attendance_t.c.status == AttendanceStatus.ABSENT,
+            attendance_t.c.day == today,
+            attendance_t.c.updated_at <= now - ALERT_AFTER,
+            users_t.c.is_active.is_(True),
+        )
+        .order_by(users_t.c.id, students_t.c.id, classes_t.c.period)
+    )
+    families: dict[int, dict] = {}
+    for r in rows:
+        family = families.setdefault(r.family_id, {"email": r.email, "first_name": r.first_name, "children": {}})
+        child = family["children"].setdefault(r.student_id, {"student": f"{r.child} {r.child_last}", "classes": []})
+        child["classes"].append(r.name)
+    sent = 0
+    for family in families.values():
+        children = [c for sid, c in family["children"].items() if await first_time(tx, absence_key(sid, today))]
+        if children:
+            tx.email(
+                family["email"],
+                "absence_alert",
+                first_name=family["first_name"],
+                day=f"{today:%A, %B} {today.day}",
+                children=children,
+            )
+            sent += 1
+    return sent
