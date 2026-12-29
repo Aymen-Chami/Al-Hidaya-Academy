@@ -130,7 +130,10 @@ without a refresh.
 - Current charges follow fee and enrollment changes until someone pays toward them or edits them.
 - A quarter finishes on the plan it began with once anything in it is paid, so nobody is billed twice.
 - Payments (cash, Zelle, PayPal, card, check, other) are recorded by hand. The app never moves money.
-- Unpaid charges get two emails: some days before the due date, and on it.
+- Unpaid charges are emailed some days before the due date, on it, and then every 2 days until the
+  payment is recorded or the charge is waived (`REMIND_EVERY_DAYS` in `app/services/engine/tuition.py`).
+  Emails go out from 9 am school time, and everything overdue is in one email. Charges added after
+  their due date wait 7 days first, so earlier payments can be recorded.
 - The yearly reset keeps all charges and payments.
 
 ### Progress, stars and points

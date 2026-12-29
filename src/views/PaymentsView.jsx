@@ -17,7 +17,7 @@ export default function PaymentsView({ notify }) {
   const [tab, setTab] = useState("report");
   return (
     <div className="page">
-      <PageHeader eyebrow="Principal" icon={CreditCard} title="Payments" description="Record each payment you receive. Parents are reminded by email only while a payment is missing." />
+      <PageHeader eyebrow="Principal" icon={CreditCard} title="Payments" description="Record each payment you receive. Until you do, parents keep getting reminder emails." />
       <div className="page-tabs">
         <Segmented label="Section" options={TABS} value={tab} onChange={setTab} />
       </div>
@@ -372,7 +372,7 @@ function FeesForm({ saved, notify, onSaved }) {
         <textarea className="input" rows={3} maxLength={1000} placeholder="Zelle to…, PayPal to…, checks payable to…" {...bind("instructions")} />
       </Field>
       <h2 className="panel__title section-gap--sm">Reminders</h2>
-      <p className="panel__subtitle">Parents who haven't paid get one email before the due date and one on it.</p>
+      <p className="panel__subtitle">Parents who haven't paid get an email before the due date, on it, and then every 2 days until you record the payment.</p>
       <div className="form-row section-gap--sm">
         <label className="check">
           <input type="checkbox" checked={f.on} onChange={(e) => setF((x) => ({ ...x, on: e.target.checked }))} />

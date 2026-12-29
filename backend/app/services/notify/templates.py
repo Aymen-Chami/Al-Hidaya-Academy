@@ -101,14 +101,16 @@ def _class_cancelled(p: dict[str, Any]) -> tuple[str, str]:
 
 
 def _payment_reminder(p: dict[str, Any]) -> tuple[str, str]:
-    when = "is due now" if p["due_now"] else f"is due on {p['due_date']}"
+    lines = "\n".join(f"- {c['label']}: {c['amount']}, due {c['due_date']}" for c in p["charges"])
+    intro = "We haven't recorded your Sunday School tuition yet:" if p["due_now"] else "Your tuition is due soon:"
+    total = f"\nTotal: {p['total']}" if len(p["charges"]) > 1 else ""
     how = f"\n\nHow to pay:\n{p['instructions']}" if p.get("instructions") else ""
     return (
-        f"Tuition reminder: {p['label']}",
-        f"Assalamu alaikum {p['first_name']},\n\n"
-        f"Your Sunday School tuition for {p['label']}, {p['amount']}, {when}.{how}\n\n"
-        "If you've already paid, thank you. It may not have been recorded yet, so please let us know if this "
-        f"looks wrong. You can see your payments at {get_settings().app_base_url}/#/my-payments." + SIGNATURE,
+        f"Tuition reminder: {p['total']} {'due' if p['due_now'] else 'due soon'}",
+        f"Assalamu alaikum {p['first_name']},\n\n{intro}\n{lines}{total}{how}\n\n"
+        "If you've already paid, thank you. Please let us know so we can record it, and these reminders will "
+        "stop. If paying is difficult right now, please talk to us. "
+        f"You can see your payments at {get_settings().app_base_url}/#/my-payments." + SIGNATURE,
     )
 
 

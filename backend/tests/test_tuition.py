@@ -147,25 +147,62 @@ async def test_late_joiner_pays_from_their_month_with_a_week_to_pay(app, at):
     assert (first["label"], first["due_date"], second["label"]) == ("November 2026", "2026-11-28", "December 2026")
 
 
-async def test_reminders_go_before_and_on_the_due_date_once_each(app, at):
+async def reminders_on(at, *day, hour=20):
+    at(*day, hour=hour)
+    before = len(await f.outbox("payment_reminder"))
+    for _ in range(2):  # running twice never sends twice
+        await run_scheduled()
+    return len(await f.outbox("payment_reminder")) - before
+
+
+async def test_reminders_repeat_every_two_days_from_the_due_date_until_paid(app, at):
     principal, fam = await start(app)
-
-    async def reminders_on(*day):
-        at(*day)
-        before = len(await f.outbox("payment_reminder"))
-        for _ in range(2):
-            await run_scheduled()
-        return len(await f.outbox("payment_reminder")) - before
-
-    assert [await reminders_on(2026, 10, d) for d in (1, 2, 3, 5, 6)] == [0, 1, 0, 1, 0]
+    got = [await reminders_on(at, 2026, 10, d) for d in range(1, 11)]
+    #      1  2  3  4  5  6  7  8  9  10
+    assert got == [0, 1, 0, 0, 1, 0, 1, 0, 1, 0]
     mail = await f.outbox("payment_reminder")
-    assert [m["params"]["due_now"] for m in mail] == [False, True]
-    assert mail[0]["to_email"] == fam.email and mail[0]["params"]["amount"] == "$50.00"
-    # Paid in time: nothing for November.
-    at(2026, 10, 25)
-    await run_scheduled()
-    await pay(app, principal, (await charges_of(app, fam))[1], 5000, paid_on="2026-10-25")
-    assert [await reminders_on(2026, 11, d) for d in (2, 5)] == [0, 0]
+    assert [m["params"]["due_now"] for m in mail] == [False, True, True, True]
+    assert {m["to_email"] for m in mail} == {fam.email} and mail[0]["params"]["total"] == "$50.00"
+
+    (october,) = await charges_of(app, fam)
+    await pay(app, principal, october, 2000)  # part paid: keep going, for what's left
+    assert await reminders_on(at, 2026, 10, 11) == 1
+    assert (await f.outbox("payment_reminder"))[-1]["params"]["total"] == "$30.00"
+    await pay(app, principal, october, 3000)
+    assert [await reminders_on(at, 2026, 10, d) for d in (13, 15, 17)] == [0, 0, 0]
+
+
+async def test_reminders_wait_for_the_morning_and_stop_when_turned_off(app, at):
+    principal, _ = await start(app)
+    assert await reminders_on(at, 2026, 10, 5, hour=14) == 0  # 7 am at the school
+    assert await reminders_on(at, 2026, 10, 5, hour=17) == 1
+    async with await f.login(app, principal) as c:
+        await c.put(f"{V1}/tuition/settings", json={**FEES, "reminders_on": False})
+    assert await reminders_on(at, 2026, 10, 7) == 0
+
+
+async def test_several_unpaid_months_share_one_email(app, at):
+    await start(app)
+    for d in range(5, 32):
+        await reminders_on(at, 2026, 10, d)
+    await reminders_on(at, 2026, 11, 4)
+    assert await reminders_on(at, 2026, 11, 5) == 1
+    last = (await f.outbox("payment_reminder"))[-1]["params"]
+    assert [c["label"] for c in last["charges"]] == ["October 2026", "November 2026"] and last["total"] == "$100.00"
+    assert [await reminders_on(at, 2026, 11, d) for d in (6, 7)] == [0, 1]
+
+
+async def test_months_added_late_give_the_principal_a_week_before_reminders(app, at):
+    principal = await f.create_user(Role.PRINCIPAL)
+    await approved_family(principal)
+    at(2026, 11, 10)  # fees set up only now: October is already past due
+    async with await f.login(app, principal) as c:
+        await c.put(f"{V1}/tuition/settings", json=FEES)
+    due_now = []
+    for d in range(10, 19):
+        await reminders_on(at, 2026, 11, d)
+        due_now.append(sum(m["params"]["due_now"] for m in await f.outbox("payment_reminder")))
+    assert due_now == [0, 0, 0, 0, 0, 0, 0, 1, 1]
 
 
 async def test_reports_split_paid_and_unpaid_by_month_and_quarter(app, at):

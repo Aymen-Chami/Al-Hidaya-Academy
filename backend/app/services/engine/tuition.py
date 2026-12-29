@@ -18,8 +18,9 @@ from app.services.engine.tx import Actor, EngineTx
 SHOW_DAYS_BEFORE_DUE = 14
 # A family that joins after the due date gets this long before their first charge is late.
 LATE_JOINER_DAYS = 7
-# After downtime, a due-day reminder may still go out this many days late, but never later.
-REMINDER_GRACE_DAYS = 3
+# From the due date on, unpaid families are reminded this often until the payment is recorded.
+REMIND_EVERY_DAYS = 2
+REMIND_FROM_HOUR = 9  # school time, so nobody is emailed in the night
 
 
 def fee_for(children: int, fee_cents: int, sibling_discount_percent: int) -> int:
@@ -242,11 +243,17 @@ async def remove_payment(tx: EngineTx, actor: Actor, payment_id: int) -> None:
 
 
 async def send_reminders(tx: EngineTx) -> int:
-    """Emails families about unpaid charges: once a few days before the due date, once on it."""
+    """Emails families about unpaid tuition: once a few days before the due date, then on it and every
+    REMIND_EVERY_DAYS after, until it's paid (or waived). Everything overdue goes in one email."""
     s = await get_settings_row(tx)
-    if s is None or not s["reminders_on"]:
+    now = clock.school_now()
+    if s is None or not s["reminders_on"] or now.hour < REMIND_FROM_HOUR:
         return 0
-    today = clock.school_today()
+    today = now.date()
+
+    def day(moment) -> date:
+        return moment.astimezone(now.tzinfo).date()
+
     paid = (
         select(func.coalesce(func.sum(payments_t.c.amount_cents), 0))
         .where(payments_t.c.charge_id == charges_t.c.id)
@@ -259,27 +266,47 @@ async def send_reminders(tx: EngineTx) -> int:
             .where(
                 charges_t.c.amount_cents > paid,
                 users_t.c.is_active.is_(True),
-                charges_t.c.due_date >= today - timedelta(days=REMINDER_GRACE_DAYS),
                 charges_t.c.due_date <= today + timedelta(days=s["remind_days_before"]),
             )
+            .order_by(charges_t.c.family_id, charges_t.c.period_start)
         )
     ).all()
-    sent = 0
+
+    overdue: dict[int, list[Any]] = defaultdict(list)
+    batches: list[tuple[list[Any], bool]] = []  # (charges in one email, due now?)
     for c in rows:
-        due_now = c.due_date <= today
-        if c.reminded_due_at if due_now else c.reminded_before_at:
-            continue
+        if c.due_date > today:
+            if c.reminded_before_at is None:
+                batches.append(([c], False))
+        # A charge added after its due date (say, when fees are first set up mid-year) waits a week, so
+        # the Principal can record what was already paid before anyone is chased for it.
+        elif c.due_date >= day(c.created_at) or day(c.created_at) + timedelta(days=LATE_JOINER_DAYS) <= today:
+            overdue[c.family_id].append(c)
+    for charges in overdue.values():
+        last = [day(c.reminded_due_at) for c in charges if c.reminded_due_at]
+        newly_due = len(last) < len(charges)
+        if newly_due or max(last) + timedelta(days=REMIND_EVERY_DAYS) <= today:
+            batches.append((charges, True))
+
+    for charges, due_now in batches:
         tx.email(
-            c.email,
+            charges[0].email,
             "payment_reminder",
-            first_name=c.first_name,
-            label=c.label,
-            amount=f"${(c.amount_cents - c.paid) / 100:,.2f}",
-            due_date=f"{c.due_date:%A, %B} {c.due_date.day}",
+            first_name=charges[0].first_name,
+            charges=[
+                {
+                    "label": c.label,
+                    "amount": f"${(c.amount_cents - c.paid) / 100:,.2f}",
+                    "due_date": f"{c.due_date:%B} {c.due_date.day}, {c.due_date.year}",
+                }
+                for c in charges
+            ],
+            total=f"${sum(c.amount_cents - c.paid for c in charges) / 100:,.2f}",
             due_now=due_now,
             instructions=s["instructions"],
         )
         column = charges_t.c.reminded_due_at if due_now else charges_t.c.reminded_before_at
-        await tx.session.execute(update(charges_t).where(charges_t.c.id == c.id).values({column: clock.utcnow()}))
-        sent += 1
-    return sent
+        await tx.session.execute(
+            update(charges_t).where(charges_t.c.id.in_([c.id for c in charges])).values({column: clock.utcnow()})
+        )
+    return len(batches)
