@@ -34,7 +34,7 @@ from app.schemas.school import (
 from app.services.attendance_xlsx import MAX_BYTES, read_workbook
 from app.services.engine import announcements, imports, people
 from app.services.engine.tx import engine_tx
-from app.services.queries import insights, school
+from app.services.queries import insights, reports, school
 
 router = APIRouter(tags=["school"])
 
@@ -151,10 +151,16 @@ async def save_school_info(body: SchoolInfoIn, user: PrincipalUser) -> None:
 async def get_insights(user: AdminUser, session: SessionDep) -> InsightsOut:
     """Totals for the charts on Home. Tuition is included for the Principal only."""
     principal = user.role == Role.PRINCIPAL
-    return InsightsOut(
-        attendance=await insights.attendance_by_day(session),
-        classes=await insights.class_sizes(session),
-        tuition=await insights.tuition_by_month(session) if principal else None,
+    return InsightsOut.model_validate(
+        {
+            "attendance": await insights.attendance_by_day(session),
+            "classes": await insights.class_sizes(session),
+            "follow_up": await reports.follow_up(session),
+            "latest_day": await reports.latest_day(session),
+            "missing_safety": await reports.missing_safety(session),
+            "tuition": await insights.tuition_by_month(session) if principal else None,
+            "quarter_tuition": await reports.quarter_tuition(session) if principal else None,
+        }
     )
 
 

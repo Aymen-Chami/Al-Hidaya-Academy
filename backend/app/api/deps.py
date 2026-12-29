@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.core.errors import DomainError, forbidden
 from app.db.session import get_db
 from app.models import User
-from app.models.enums import ADMIN_ROLES, CAN_TEACH_ROLES, PRINCIPAL_ROLES, TEACHER_ROLES, TUITION_ROLES, Role
+from app.models.enums import ADMIN_ROLES, CAN_TEACH_ROLES, PRINCIPAL_ROLES, TEACHER_ROLES, Role
 from app.services.auth.sessions import resolve_session
 from app.services.engine.tx import Actor
 
@@ -56,7 +56,6 @@ def require_roles(roles: frozenset[Role]):
 CurrentUser = Annotated[User, Depends(get_current_user)]
 AdminUser = Annotated[User, Depends(require_roles(ADMIN_ROLES))]
 PrincipalUser = Annotated[User, Depends(require_roles(PRINCIPAL_ROLES))]
-TuitionUser = Annotated[User, Depends(require_roles(TUITION_ROLES))]
 TeacherUser = Annotated[User, Depends(require_roles(TEACHER_ROLES))]
 CanTeachUser = Annotated[User, Depends(require_roles(CAN_TEACH_ROLES))]
 

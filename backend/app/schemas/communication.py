@@ -148,5 +148,8 @@ class AlertsOut(Schema):
     messages: int
     payments: int
     newsletters: int
-    overdue: int  # families behind on tuition (Principal and Treasurer)
+    overdue: int  # families behind on tuition (Principal only)
+    payment_notices: int  # payments parents say they sent, waiting for the Principal
+    timesheets: int  # months of teachers' hours without a payment yet (Principal only)
+    has_timesheet: bool  # this teacher has a page for their hours
     removals: int  # children the Principal is asked to remove

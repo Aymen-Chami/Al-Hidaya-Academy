@@ -14,7 +14,7 @@ send-test-email --to E
 import argparse
 import asyncio
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import func, insert, select
 
@@ -23,11 +23,12 @@ from app.core.config import get_settings
 from app.core.school_year import school_year_of
 from app.core.security import hash_password
 from app.db.session import get_db
-from app.models import User, answers_t, users_t
-from app.models.enums import Period, Role, StarReason, ThreadKind, TuitionPlan
-from app.services.engine import classes, enrollments, messages, people, progress, tuition, waitlist
+from app.models import User, answers_t, school_events_t, school_info_t, users_t
+from app.models.enums import EventKind, ItemKind, Period, Role, StarReason, ThreadKind, TuitionPlan
+from app.services.engine import classes, enrollments, events, messages, people, progress, timesheets, tuition, waitlist
 from app.services.engine import queries as q
 from app.services.engine.invariants import check_invariants
+from app.services.engine.newsletter import last_sunday, save_newsletter
 from app.services.engine.tx import SYSTEM, Actor, engine_tx
 from app.services.notify.backends import get_backend
 from app.services.notify.worker import OutboxWorker
@@ -80,7 +81,6 @@ async def seed(password: str) -> int:
 
         staff = {
             "principal": user("principal@example.com", "Amina", "Rahman", Role.PRINCIPAL),
-            "treasurer": user("treasurer@example.com", "Salma", "Haddad", Role.TREASURER),
             "manager": user("manager@example.com", "Omar", "Siddiqui", Role.MANAGEMENT),
             "t1": user("teacher1@example.com", "Aisha", "Khan", Role.TEACHER),
             "t2": user("teacher2@example.com", "Yusuf", "Ali", Role.TEACHER),
@@ -139,7 +139,7 @@ async def seed(password: str) -> int:
         await enrollments.approve(tx, principal, first_enrollment)
         await seed_portal(tx, principal, staff, families, class_ids, children)
 
-    print("Principal, manager and treasurer logins also ask for a code: read it at http://localhost:8025")
+    print("Principal and manager logins also ask for a code: read it at http://localhost:8025")
     print("Seeded demo data. Every account's password is:", password)
     for label, u in [*staff.items(), *((f"family{i + 1}", f) for i, f in enumerate(families))]:
         print(f"  {label:10} {u.email:26} {u.role}")
@@ -216,6 +216,34 @@ async def seed_portal(tx, principal, staff, families, class_ids, children) -> No
         subject="Practice at home",
         body="Assalamu alaikum, which surah should Zaid practice this week?",
     )
+    today = clock.school_today()
+    await save_newsletter(
+        tx, teacher, quran, last_sunday(today), "We read Surah Al-Asr together.", "Demo: read Surah Al-Asr twice a day."
+    )
+    dates = {"first_day": date(year.start.year, 9, 13), "last_day": date(year.end.year, 6, 13)}
+    await tx.session.execute(insert(school_info_t).values(id=1, class_times="", address="", contact="", **dates))
+    soon = last_sunday(today) + timedelta(days=21)
+    demo = {"details": "", "first_day": soon, "last_day": soon}
+    await tx.session.execute(
+        insert(school_events_t),
+        [
+            {**demo, "kind": EventKind.NO_CLASS, "title": "Demo: long weekend"},
+            {**demo, "kind": EventKind.EXAM, "title": "Demo: midterm", "first_day": soon + timedelta(days=7)}
+            | {"last_day": soon + timedelta(days=7)},
+        ],
+    )
+    lines = (("bring", "Snacks", 4), ("bring", "Paper plates and cups", 1), ("help", "Set up tables", 3))
+    sheet = {
+        "title": "Demo: family potluck",
+        "details": "After class in the main hall. No nuts, please.",
+        "day": soon + timedelta(days=7),
+        "items": [{"id": None, "kind": ItemKind(k), "name": n, "spots": spots} for k, n, spots in lines],
+    }
+    await events.create(tx, principal, sheet)
+    await timesheets.set_access(tx, principal, teacher.id, True)
+    for sunday in (last_sunday(today), last_sunday(today) - timedelta(days=7)):
+        entry = {"day": sunday, "minutes": 180, "note": "Teaching"}
+        await timesheets.save_entry(tx, teacher, None, entry)
 
 
 async def invariants() -> int:

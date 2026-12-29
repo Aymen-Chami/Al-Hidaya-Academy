@@ -136,7 +136,7 @@ async def test_safety_is_written_by_parents_and_read_by_the_childs_teachers(app)
         (row,) = (await c.get(f"{V1}/safety/classes/{cls}")).json()
         assert row["safety"]["allergies"] == "Peanuts" and row["parent"]["name"].startswith(fam.first_name)
         assert (await c.put(url, json=SAFETY)).status_code == 404
-    for role in (Role.TEACHER, Role.FAMILY, Role.TREASURER):
+    for role in (Role.TEACHER, Role.FAMILY):
         async with await f.login(app, await f.create_user(role)) as c:
             assert (await c.get(f"{V1}/safety/classes/{cls}")).status_code in (403, 404)
             assert (await c.get(url)).status_code == 404
@@ -336,7 +336,7 @@ async def test_chart_numbers(app):
         assert got["tuition"] == ([] if sees_tuition else None)
 
 
-# ---------------------------------------------------------------- staff logins and the treasurer
+# ---------------------------------------------------------------- staff logins
 
 
 async def login(client, user, **extra):
@@ -347,7 +347,7 @@ async def last_code():
     return (await f.outbox("login_code"))[-1]["params"]["code"]
 
 
-@pytest.mark.parametrize("role", [Role.PRINCIPAL, Role.MANAGEMENT, Role.TREASURER])
+@pytest.mark.parametrize("role", [Role.PRINCIPAL, Role.MANAGEMENT])
 async def test_staff_need_the_emailed_code(client, role, frozen_clock):
     user = await f.create_user(role)
     r = await login(client, user)
@@ -378,11 +378,3 @@ async def test_code_guessing_is_limited(client):
     for _ in range(5):
         await login(client, user, code=wrong)
     assert (await login(client, user, code=code)).json()["error"]["code"] == "INVALID_CODE"
-
-
-async def test_treasurer_cannot_change_fees_or_amounts(app):
-    async with await f.login(app, await f.create_user(Role.TREASURER)) as c:
-        assert (await c.get(f"{V1}/tuition/report")).status_code == 200
-        assert (await c.put(f"{V1}/tuition/settings", json={})).status_code == 403
-        assert (await c.patch(f"{V1}/tuition/charges/1", json={"amount_cents": 0})).status_code == 403
-        assert (await c.get(f"{V1}/admin/users")).status_code == 403

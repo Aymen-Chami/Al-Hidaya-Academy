@@ -11,6 +11,20 @@ from app.models.communication import (
     ThreadMessage,
     ThreadRead,
 )
+from app.models.community import (
+    AbsenceReport,
+    EnrollmentChange,
+    EventSheet,
+    FollowUpSettings,
+    HomeworkDone,
+    PaymentNotice,
+    SchoolEvent,
+    SheetItem,
+    SheetSignup,
+    TeacherPay,
+    TimeEntry,
+    TimesheetAccess,
+)
 from app.models.enrollment import Enrollment, WaitlistEntry
 from app.models.outbox import AuditEvent, OutboxEmail
 from app.models.progress import ClassSkill, PointRedemption, SkillEntry, StarAward, TeacherComment
@@ -50,8 +64,21 @@ newsletters_t = Newsletter.__table__
 reminders_sent_t = ReminderSent.__table__
 answers_t = SchoolAnswer.__table__
 assistant_questions_t = AssistantQuestion.__table__
+absence_reports_t = AbsenceReport.__table__
+enrollment_changes_t = EnrollmentChange.__table__
+follow_up_settings_t = FollowUpSettings.__table__
+homework_done_t = HomeworkDone.__table__
+payment_notices_t = PaymentNotice.__table__
+school_events_t = SchoolEvent.__table__
+event_sheets_t = EventSheet.__table__
+sheet_signups_t = SheetSignup.__table__
+sheet_items_t = SheetItem.__table__
+teacher_pay_t = TeacherPay.__table__
+time_entries_t = TimeEntry.__table__
+timesheet_access_t = TimesheetAccess.__table__
 
 __all__ = [
+    "AbsenceReport",
     "Announcement",
     "AssistantQuestion",
     "AttendanceRecord",
@@ -59,29 +86,41 @@ __all__ = [
     "ClassSkill",
     "EmailCode",
     "Enrollment",
+    "EnrollmentChange",
+    "EventSheet",
     "FamilyPlan",
+    "FollowUpSettings",
+    "HomeworkDone",
     "MessageThread",
     "Newsletter",
     "OutboxEmail",
     "Payment",
+    "PaymentNotice",
     "PointRedemption",
     "ReminderSent",
     "SchoolAnswer",
     "SchoolClass",
+    "SchoolEvent",
     "SchoolInfo",
+    "SheetItem",
+    "SheetSignup",
     "SkillEntry",
     "StarAward",
     "Student",
     "StudentSafety",
     "TeacherComment",
+    "TeacherPay",
     "ThreadMessage",
     "ThreadRead",
+    "TimeEntry",
+    "TimesheetAccess",
     "TuitionCharge",
     "TuitionSettings",
     "User",
     "UserSession",
     "WaitlistEntry",
     "YearArchive",
+    "absence_reports_t",
     "announcements_t",
     "answers_t",
     "archives_t",
@@ -92,23 +131,34 @@ __all__ = [
     "classes_t",
     "comments_t",
     "email_codes_t",
+    "enrollment_changes_t",
     "enrollments_t",
+    "event_sheets_t",
     "family_plans_t",
+    "follow_up_settings_t",
+    "homework_done_t",
     "messages_t",
     "newsletters_t",
     "outbox_t",
+    "payment_notices_t",
     "payments_t",
     "redemptions_t",
     "reminders_sent_t",
     "safety_t",
+    "school_events_t",
     "school_info_t",
     "sessions_t",
+    "sheet_items_t",
+    "sheet_signups_t",
     "skill_entries_t",
     "skills_t",
     "stars_t",
     "students_t",
+    "teacher_pay_t",
     "thread_reads_t",
     "threads_t",
+    "time_entries_t",
+    "timesheet_access_t",
     "tuition_settings_t",
     "users_t",
     "waitlist_t",

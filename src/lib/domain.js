@@ -74,6 +74,12 @@ export function formatDay(day, options = { month: "short", day: "numeric", year:
   return new Date(y, m - 1, d).toLocaleDateString(undefined, options);
 }
 
+// "Dec 27" or "Dec 27 to Jan 3" for something with a first and last day.
+export function formatDays({ first_day, last_day }) {
+  const short = (d) => formatDay(d, { month: "short", day: "numeric" });
+  return first_day === last_day ? short(first_day) : `${short(first_day)} to ${short(last_day)}`;
+}
+
 export function formatDate(iso) {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -118,4 +124,19 @@ export function formatHours(hours) {
   if (hours < 1) return "under 1 hour";
   if (hours < 48) return plural(Math.round(hours), "hour");
   return plural(Math.round(hours / 24), "day");
+}
+
+// 150 -> "2 h 30 min"
+export function formatMinutes(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h > 0 && `${h} h`, (m > 0 || h === 0) && `${m} min`].filter(Boolean).join(" ");
+}
+
+// "2.5" or "2:30" -> 150 minutes; null when it isn't a time worked in one day.
+export function parseHours(text) {
+  const clean = text.trim().replace(",", ".");
+  const clock = /^(\d{1,2}):([0-5]\d)$/.exec(clean);
+  const minutes = clock ? Number(clock[1]) * 60 + Number(clock[2]) : /^\d{0,2}(\.\d{1,2})?$/.test(clean) && clean !== "" ? Math.round(Number(clean) * 60) : 0;
+  return minutes >= 1 && minutes <= 1440 ? minutes : null;
 }

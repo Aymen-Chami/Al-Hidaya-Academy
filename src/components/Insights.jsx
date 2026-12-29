@@ -1,8 +1,10 @@
-// The Principal's and Management's charts on Home: attendance, tuition (Principal only), class sizes.
+// The Principal's and Management's numbers and charts on Home. Tuition is for the Principal only.
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { insightsApi } from "../api/endpoints";
 import { useResource } from "../lib/hooks";
-import { formatDay, periodLabel, plural, usd } from "../lib/domain";
+import { cx } from "../lib/cx";
+import { formatDay, fullName, periodLabel, plural, usd } from "../lib/domain";
 import { BarList, ChartNumbers, ColumnChart, Legend } from "./Charts";
 
 const FIRST_CLASSES = 6;
@@ -19,10 +21,97 @@ export default function Insights() {
   if (!res.data) return null;
   const { attendance, classes, tuition } = res.data;
   return (
-    <div className="charts home-grid__wide">
-      <AttendanceChart days={attendance} />
-      {tuition && <TuitionChart months={tuition} />}
-      <ClassSizes classes={classes} />
+    <>
+      <StatCards data={res.data} />
+      <div className="charts home-grid__wide">
+        <AttendanceChart days={attendance} />
+        {tuition && <TuitionChart months={tuition} />}
+        <ClassSizes classes={classes} />
+      </div>
+    </>
+  );
+}
+
+// One number each; a card with names behind it opens the list.
+function StatCards({ data: { follow_up: followUp, latest_day: latest, missing_safety: missing, quarter_tuition: q } }) {
+  const [open, setOpen] = useState(null);
+  const toggle = (key) => setOpen((o) => (o === key ? null : key));
+  const change = latest?.usual != null ? latest.came - latest.usual : null;
+  const usual = change === null ? "" : change === 0 ? ", the same as usual" : `, ${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than usual`;
+  return (
+    <section className="home-grid__wide" aria-label="At a glance">
+      <div className="glance">
+        <Stat value={followUp.length} label={followUp.length === 1 ? "child to follow up on" : "children to follow up on"} warn={followUp.length > 0} open={open === "follow"} onOpen={followUp.length > 0 ? () => toggle("follow") : null} />
+        {latest && <Stat value={`${latest.came} of ${latest.expected}`} label={`came on ${formatDay(latest.day, { month: "short", day: "numeric" })}${usual}`} />}
+        {q && (
+          <Stat
+            value={q.billed_cents > 0 ? `${Math.round((100 * q.paid_cents) / q.billed_cents)}%` : usd(q.owed_cents)}
+            label={q.billed_cents > 0 ? `of this quarter's tuition collected. ${usd(q.owed_cents)} is past due${q.late_cents > 0 ? `, ${usd(q.late_cents)} by over 30 days` : ""}` : "past due. Nothing billed this quarter yet"}
+            warn={q.late_cents > 0}
+            open={open === "late"}
+            onOpen={q.late_families.length > 0 ? () => toggle("late") : null}
+          />
+        )}
+        <Stat value={missing.length} label={missing.length === 1 ? "child without safety information" : "children without safety information"} warn={missing.length > 0} open={open === "safety"} onOpen={missing.length > 0 ? () => toggle("safety") : null} />
+      </div>
+      {open === "follow" && <People title="Follow up with these families" people={followUp} why={followUpReason} />}
+      {open === "safety" && <People title="Ask these parents for an emergency contact and allergies" people={missing} />}
+      {open === "late" && (
+        <div className="panel glance__list">
+          <h2 className="panel__title">Over 30 days late</h2>
+          <p className="section-gap--sm">{q.late_families.join(", ")}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function followUpReason(c) {
+  const parts = [];
+  if (c.absences_in_row > 1) parts.push(`absent ${c.absences_in_row} school days in a row`);
+  if (c.rate !== null) parts.push(`${c.rate}% attendance this quarter`);
+  return parts.join(", ");
+}
+
+function Stat({ value, label, warn, open, onOpen }) {
+  const body = (
+    <>
+      <span className={cx("glance__value", warn && "glance__value--warn")}>{value}</span>
+      <span className="glance__label">{label}</span>
+    </>
+  );
+  if (!onOpen) return <div className="glance__card">{body}</div>;
+  return (
+    <button type="button" className={cx("glance__card", open && "is-open")} aria-expanded={open} onClick={onOpen}>
+      {body}
+      <ChevronDown className="glance__chevron" size={18} aria-hidden="true" />
+    </button>
+  );
+}
+
+function People({ title, people, why }) {
+  return (
+    <div className="panel glance__list">
+      <h2 className="panel__title">{title}</h2>
+      <ul className="rows">
+        {people.map((c) => (
+          <li key={c.student_id} className="rows__item rows__item--wrap">
+            <div className="rows__main">
+              <p className="rows__title">{fullName(c)}</p>
+              {why && <p className="muted">{why(c)}</p>}
+            </div>
+            <p className="muted">
+              {c.parent ? (
+                <>
+                  {c.parent} · {c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : <a href={`mailto:${c.email}`}>{c.email}</a>}
+                </>
+              ) : (
+                "No parent account yet"
+              )}
+            </p>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -94,9 +94,16 @@ export const adminApi = {
 // Badge counts for the menu: { messages, payments, newsletters }.
 export const alertsApi = { mine: () => request("/me/alerts") };
 
-// Families see their own charges; everything else here is Principal only. Amounts are in cents.
+// Families see their own charges and receipts; everything else here is Principal only. Amounts are in cents.
 export const tuitionApi = {
   mine: () => request("/me/payments"),
+  // A parent says they sent money: { amount_cents, method, sent_on, note }
+  sayPaid: (chargeId, fields) => put(`/me/payments/${chargeId}/notice`, fields),
+  withdrawPaid: (chargeId) => del(`/me/payments/${chargeId}/notice`),
+  confirmNotice: (noticeId) => post(`/tuition/notices/${noticeId}/confirm`),
+  rejectNotice: (noticeId) => post(`/tuition/notices/${noticeId}/reject`),
+  // query: { payment_id } or { year }
+  receipt: (query) => downloadFile("/me/receipts.pdf", query, "receipt.pdf"),
   settings: () => request("/tuition/settings"),
   saveSettings: (fields) => put("/tuition/settings", fields),
   families: () => request("/tuition/families"),
@@ -181,3 +188,53 @@ export const schoolInfoApi = {
 
 // Totals for the charts on the staff Home page.
 export const insightsApi = { get: () => request("/admin/insights") };
+
+export const absencesApi = {
+  mine: () => request("/me/absences"),
+  report: (fields) => post("/me/absences", fields),
+  cancel: (id) => del(`/me/absences/${id}`),
+  coming: () => request("/absences"), // teachers: their classes; staff: all
+};
+
+export const calendarApi = {
+  get: () => request("/calendar"),
+  download: () => downloadFile("/calendar.ics", undefined, "al-hidayah-calendar.ics"),
+  feedPath: "/api/v1/calendar.ics",
+  saveDates: (fields) => put("/calendar/dates", fields),
+  add: (fields) => post("/calendar/events", fields),
+  edit: (id, fields) => put(`/calendar/events/${id}`, fields),
+  remove: (id) => del(`/calendar/events/${id}`),
+};
+
+export const homeworkApi = {
+  mine: () => request("/me/homework"),
+  tick: (newsletterId, studentId, done) => put(`/me/homework/${newsletterId}/${studentId}`, { done }),
+};
+
+// Event sign-up sheets. items: [{ id?, kind: "bring" | "help", name, spots }]
+export const eventsApi = {
+  list: () => request("/events"),
+  add: (fields) => post("/events", fields), // plus announce: true to email families
+  edit: (id, fields) => put(`/events/${id}`, fields),
+  remove: (id) => del(`/events/${id}`),
+  signUp: (itemId, note) => put(`/events/items/${itemId}/me`, { note }),
+  stepBack: (itemId) => del(`/events/items/${itemId}/me`),
+};
+
+// Hours and pay: a teacher's own, or every teacher's for the Principal. Nobody else.
+export const timesheetApi = {
+  mine: () => request("/me/timesheet"),
+  add: (fields) => post("/me/timesheet", fields),
+  edit: (id, fields) => put(`/me/timesheet/${id}`, fields),
+  remove: (id) => del(`/me/timesheet/${id}`),
+  month: (month) => request("/timesheets", { query: { month } }),
+  setAccess: (teacherId, enabled) => put(`/timesheets/${teacherId}/access`, { enabled }),
+  setPay: (teacherId, month, fields) => put(`/timesheets/${teacherId}/${month}`, fields),
+  removePay: (teacherId, month) => del(`/timesheets/${teacherId}/${month}`),
+};
+
+export const reportsApi = {
+  get: () => request("/admin/reports"),
+  followUp: () => request("/admin/follow-up-settings"),
+  saveFollowUp: (fields) => put("/admin/follow-up-settings", fields),
+};

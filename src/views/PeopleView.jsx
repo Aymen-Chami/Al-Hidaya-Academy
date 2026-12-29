@@ -11,7 +11,7 @@ import { useAction, useDebounced, useResource } from "../lib/hooks";
 import { formatDate, fullName } from "../lib/domain";
 import UnlinkedChildren from "../components/UnlinkedChildren";
 
-const ROLES = ["family", "teacher", "treasurer", "management", "principal"];
+const ROLES = ["family", "teacher", "management", "principal"];
 
 export default function PeopleView({ notify, navigate, params }) {
   const { user } = useAuth();

@@ -10,7 +10,16 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core import clock
 from app.core.errors import DomainError, not_found
 from app.core.school_year import Span, month_of, next_month, quarter_of
-from app.models import charges_t, enrollments_t, family_plans_t, payments_t, students_t, tuition_settings_t, users_t
+from app.models import (
+    charges_t,
+    enrollments_t,
+    family_plans_t,
+    payment_notices_t,
+    payments_t,
+    students_t,
+    tuition_settings_t,
+    users_t,
+)
 from app.models.enums import EnrollmentStatus, TuitionPlan
 from app.services.engine.tx import Actor, EngineTx
 
@@ -20,6 +29,8 @@ SHOW_DAYS_BEFORE_DUE = 14
 LATE_JOINER_DAYS = 7
 # From the due date on, unpaid families are reminded this often until the payment is recorded.
 REMIND_EVERY_DAYS = 2
+# When a parent says they paid, reminders wait this long for the Principal to check.
+NOTICE_PAUSE_DAYS = 7
 REMIND_FROM_HOUR = 9  # school time, so nobody is emailed in the night
 
 
@@ -63,6 +74,7 @@ async def set_plan(tx: EngineTx, actor: Actor, family_id: int, plan: TuitionPlan
             charges_t.c.period_end >= clock.school_today(),
             charges_t.c.locked.is_(False),
             ~select(payments_t.c.id).where(payments_t.c.charge_id == charges_t.c.id).exists(),
+            ~select(payment_notices_t.c.id).where(payment_notices_t.c.charge_id == charges_t.c.id).exists(),
         )
     )
     tx.audit(actor, "tuition.plan_set", "user", family_id, plan=plan.value)
@@ -211,6 +223,7 @@ async def record_payment(tx: EngineTx, actor: Actor, charge_id: int, values: dic
             .returning(payments_t.c.id)
         )
     ).scalar_one()
+    await tx.session.execute(delete(payment_notices_t).where(payment_notices_t.c.charge_id == charge_id))
     tx.audit(
         actor,
         "payment.recorded",
@@ -221,6 +234,62 @@ async def record_payment(tx: EngineTx, actor: Actor, charge_id: int, values: dic
         method=values["method"].value,
     )
     return payment_id
+
+
+async def _require_own_charge(tx: EngineTx, actor: Actor, charge_id: int) -> tuple[Any, int]:
+    charge, paid = await _require_charge(tx, charge_id)
+    if charge["family_id"] != actor.id:
+        raise not_found("Charge")
+    return charge, paid
+
+
+async def notify_paid(tx: EngineTx, actor: Actor, charge_id: int, values: dict[str, Any]) -> None:
+    """A parent says they sent money. Nothing counts as paid until the Principal confirms it."""
+    charge, paid = await _require_own_charge(tx, actor, charge_id)
+    if values["amount_cents"] > charge["amount_cents"] - paid:
+        raise DomainError("MORE_THAN_OWED", "That's more than is still owed. Check the amount.")
+    if values["sent_on"] > clock.school_today():
+        raise DomainError("FUTURE_DATE", "The date can't be in the future.", status_code=422)
+    values = {**values, "created_at": clock.utcnow()}
+    stmt = pg_insert(payment_notices_t).values(charge_id=charge_id, **values)
+    await tx.session.execute(stmt.on_conflict_do_update(index_elements=["charge_id"], set_=values))
+    tx.audit(actor, "payment.notified", "charge", charge_id, amount_cents=values["amount_cents"])
+
+
+async def withdraw_notice(tx: EngineTx, actor: Actor, charge_id: int) -> None:
+    await _require_own_charge(tx, actor, charge_id)
+    await tx.session.execute(delete(payment_notices_t).where(payment_notices_t.c.charge_id == charge_id))
+    tx.audit(actor, "payment.notice_withdrawn", "charge", charge_id)
+
+
+async def _require_notice(tx: EngineTx, notice_id: int) -> Any:
+    stmt = select(payment_notices_t).where(payment_notices_t.c.id == notice_id)
+    notice = (await tx.session.execute(stmt)).mappings().first()
+    if notice is None:
+        raise not_found("Payment notice")
+    return notice
+
+
+async def confirm_notice(tx: EngineTx, actor: Actor, notice_id: int) -> int:
+    n = await _require_notice(tx, notice_id)
+    values = {"amount_cents": n["amount_cents"], "method": n["method"], "paid_on": n["sent_on"], "note": n["note"]}
+    return await record_payment(tx, actor, n["charge_id"], values)
+
+
+async def reject_notice(tx: EngineTx, actor: Actor, notice_id: int) -> None:
+    """The money didn't arrive: tells the parent, and reminders start again."""
+    n = await _require_notice(tx, notice_id)
+    await tx.session.execute(delete(payment_notices_t).where(payment_notices_t.c.id == notice_id))
+    who = (
+        await tx.session.execute(
+            select(users_t.c.email, users_t.c.first_name, charges_t.c.label)
+            .join(charges_t, charges_t.c.family_id == users_t.c.id)
+            .where(charges_t.c.id == n["charge_id"])
+        )
+    ).one()
+    amount = f"${n['amount_cents'] / 100:,.2f}"
+    tx.email(who.email, "payment_not_found", first_name=who.first_name, label=who.label, amount=amount)
+    tx.audit(actor, "payment.notice_rejected", "charge", n["charge_id"], amount_cents=n["amount_cents"])
 
 
 async def remove_payment(tx: EngineTx, actor: Actor, payment_id: int) -> None:
@@ -267,6 +336,12 @@ async def send_reminders(tx: EngineTx) -> int:
                 charges_t.c.amount_cents > paid,
                 users_t.c.is_active.is_(True),
                 charges_t.c.due_date <= today + timedelta(days=s["remind_days_before"]),
+                ~select(payment_notices_t.c.id)
+                .where(
+                    payment_notices_t.c.charge_id == charges_t.c.id,
+                    payment_notices_t.c.created_at > clock.utcnow() - timedelta(days=NOTICE_PAUSE_DAYS),
+                )
+                .exists(),
             )
             .order_by(charges_t.c.family_id, charges_t.c.period_start)
         )

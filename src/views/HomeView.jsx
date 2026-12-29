@@ -1,22 +1,22 @@
 // The first page after logging in: what needs attention, for each role. Everything here links to
 // the page where it's dealt with.
-import { useCallback } from "react";
-import { BookOpen, CalendarCheck, ChevronRight, CircleCheck, ClipboardCheck, CreditCard, HeartPulse, House, Megaphone, MessageCircle, Newspaper, Star, UserPlus, Users } from "lucide-react";
-import { announcementsApi, attendanceApi, childrenAdminApi, familyApi, messagesApi, progressApi, safetyApi, tuitionApi } from "../api/endpoints";
+import { useCallback, useState } from "react";
+import { BookOpen, CalendarCheck, CalendarX, ChevronRight, CircleCheck, ClipboardCheck, Clock, CreditCard, HeartPulse, House, Megaphone, MessageCircle, Newspaper, Star, UserPlus, Users } from "lucide-react";
+import { absencesApi, announcementsApi, attendanceApi, calendarApi, childrenAdminApi, eventsApi, familyApi, homeworkApi, messagesApi, progressApi, safetyApi, tuitionApi } from "../api/endpoints";
 import { isAdmin, isPrincipal, isTeacher, useAuth } from "../auth/context";
 import Insights from "../components/Insights";
 import { AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
 import { cx } from "../lib/cx";
-import { useResource } from "../lib/hooks";
-import { CHARGE_STATUS, formatDate, formatDay, lastSunday, periodLabel, plural, schoolYear, toDay, usd } from "../lib/domain";
+import { useAction, useResource } from "../lib/hooks";
+import { CHARGE_STATUS, formatDate, formatDay, formatDays, fullName, lastSunday, periodLabel, plural, schoolYear, toDay, usd } from "../lib/domain";
 
-export default function HomeView({ navigate, alerts }) {
+export default function HomeView({ navigate, alerts, notify }) {
   const { user } = useAuth();
-  const Body = isAdmin(user) ? AdminHome : isTeacher(user) ? TeacherHome : user.role === "treasurer" ? TreasurerHome : ParentHome;
+  const Body = isAdmin(user) ? AdminHome : isTeacher(user) ? TeacherHome : ParentHome;
   return (
     <div className="page">
       <PageHeader eyebrow="Home" icon={House} title={`Welcome, ${user.first_name}`} description={new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} />
-      <Body user={user} navigate={navigate} alerts={alerts} />
+      <Body user={user} navigate={navigate} alerts={alerts} notify={notify} />
     </div>
   );
 }
@@ -101,6 +101,67 @@ function useClassesOn(day) {
 }
 const dayName = (day) => (day === toDay(new Date()) ? "today" : formatDay(day, { weekday: "long", month: "long", day: "numeric" }));
 
+// Absences parents reported for the coming days. Nothing is shown when there are none.
+function ComingAbsences() {
+  const list = useResource(absencesApi.coming, { interval: 60000 });
+  if (!list.data?.length) return null;
+  return (
+    <section className="panel" aria-labelledby="absences-title">
+      <h2 id="absences-title" className="panel__title">
+        Reported absences
+      </h2>
+      <p className="muted">On the day, these are marked Other for you.</p>
+      <ul className="rows">
+        {list.data.map((a) => (
+          <li key={a.id} className="rows__item">
+            <div className="rows__main">
+              <p className="rows__title">
+                {fullName(a)}: {a.note}
+              </p>
+              <p className="muted">{a.classes}</p>
+            </div>
+            <span className="muted">{formatDay(a.day, { month: "short", day: "numeric" })}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function NextDates({ navigate }) {
+  const cal = useResource(calendarApi.get, { interval: 300000 });
+  const today = toDay(new Date());
+  const next = cal.data?.class_days.find((d) => d >= today);
+  const events = (cal.data?.events ?? []).filter((e) => e.last_day >= today).slice(0, 3);
+  if (!next && events.length === 0) return null;
+  return (
+    <section className="panel" aria-labelledby="dates-title">
+      <div className="home-head">
+        <h2 id="dates-title" className="panel__title">
+          Coming up
+        </h2>
+        <button type="button" className="btn btn--link" onClick={() => navigate("calendar")}>
+          See calendar
+        </button>
+      </div>
+      <ul className="rows">
+        {next && (
+          <li className="rows__item">
+            <span className="rows__main rows__title">Next class</span>
+            <span className="muted">{dayName(next)}</span>
+          </li>
+        )}
+        {events.map((e) => (
+          <li key={e.id} className="rows__item">
+            <span className="rows__main rows__title">{e.title}</span>
+            <span className="muted">{formatDays(e)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- Management and Principal
 
 function AdminHome({ user, navigate, alerts }) {
@@ -114,7 +175,9 @@ function AdminHome({ user, navigate, alerts }) {
     { show: alerts.pending > 0, icon: ClipboardCheck, text: `${plural(alerts.pending, "class request")} waiting for ${principal ? "your decision" : "the Principal"}`, to: "approvals" },
     { show: alerts.removals > 0, icon: Users, text: `${plural(alerts.removals ?? 0, "request")} to remove a child`, to: "approvals" },
     { show: alerts.overdue > 0, icon: CreditCard, text: behindText(alerts.overdue), to: "payments", urgent: true },
+    { show: alerts.payment_notices > 0, icon: CreditCard, text: `${plural(alerts.payment_notices ?? 0, "payment")} to confirm`, detail: "Parents say they sent them.", to: "payments" },
     unreadTask(alerts),
+    { show: alerts.timesheets > 0, icon: Clock, text: `${plural(alerts.timesheets ?? 0, "month")} of teacher hours without a payment`, to: "teacher-hours" },
     { show: waiting > 0, icon: MessageCircle, text: `${plural(waiting, "parent message")} waiting for a teacher's answer`, to: "messages?show=teachers" },
     { show: unlinked.data?.length > 0, icon: UserPlus, text: `${plural(unlinked.data?.length ?? 0, "child", "ren")} without a parent account`, to: "people" },
   ];
@@ -124,6 +187,7 @@ function AdminHome({ user, navigate, alerts }) {
       <Tasks tasks={tasks} ready={ready} navigate={navigate} />
       <SundayAttendance classes={classes} day={day} navigate={navigate} />
       <Insights />
+      <ComingAbsences />
       <LatestAnnouncement navigate={navigate} />
       <section className="panel" aria-labelledby="shortcuts-title">
         <h2 id="shortcuts-title" className="panel__title">
@@ -198,21 +262,6 @@ function SundayAttendance({ classes, day, navigate }) {
   );
 }
 
-// ---------------------------------------------------------------- Treasurer
-
-function TreasurerHome({ navigate, alerts }) {
-  const tasks = [
-    { show: alerts.overdue > 0, icon: CreditCard, text: behindText(alerts.overdue), to: "payments", urgent: true },
-    unreadTask(alerts),
-  ];
-  return (
-    <div className="home-grid">
-      <Tasks tasks={tasks} ready={alerts.messages !== undefined} navigate={navigate} />
-      <LatestAnnouncement navigate={navigate} />
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- Teacher
 
 function TeacherHome({ navigate, alerts }) {
@@ -272,6 +321,8 @@ function TeacherHome({ navigate, alerts }) {
         )}
       </section>
       <Tasks tasks={tasks} ready={alerts.messages !== undefined} navigate={navigate} />
+      <ComingAbsences />
+      <NextDates navigate={navigate} />
       <LatestAnnouncement navigate={navigate} />
     </div>
   );
@@ -279,7 +330,7 @@ function TeacherHome({ navigate, alerts }) {
 
 // ---------------------------------------------------------------- Parent
 
-function ParentHome({ navigate, alerts }) {
+function ParentHome({ navigate, alerts, notify }) {
   const overview = useResource(familyApi.overview, { interval: 30000 });
   const attendance = useResource(familyApi.attendance, { interval: 30000 });
   const payments = useResource(tuitionApi.mine, { interval: 30000 });
@@ -309,8 +360,9 @@ function ParentHome({ navigate, alerts }) {
           <h2 id="kids-title" className="panel__title">
             My children
           </h2>
-          <button type="button" className="btn btn--link" onClick={() => navigate("children")}>
-            See details
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => navigate("absences")}>
+            <CalendarX size={15} aria-hidden="true" />
+            Report an absence
           </button>
         </div>
         <ul className="rows">
@@ -319,6 +371,9 @@ function ParentHome({ navigate, alerts }) {
           ))}
         </ul>
       </section>
+      <Homework students={students} notify={notify} />
+      <HelpWanted navigate={navigate} />
+      <NextDates navigate={navigate} />
       <NextPayment payments={payments} navigate={navigate} />
       <section className="panel" aria-labelledby="messages-title">
         <h2 id="messages-title" className="panel__title">
@@ -387,6 +442,91 @@ function ChildLine({ student: s, latest, navigate }) {
         )}
       </div>
     </li>
+  );
+}
+
+// Open event sheets, with what this parent already took on.
+function HelpWanted({ navigate }) {
+  const sheets = useResource(eventsApi.list, { interval: 60000 });
+  if (!sheets.data?.length) return null;
+  return (
+    <section className="panel" aria-labelledby="events-title">
+      <h2 id="events-title" className="panel__title">
+        Event sign-up
+      </h2>
+      <ul className="rows">
+        {sheets.data.slice(0, 3).map((s) => {
+          const mine = s.items.filter((i) => i.people.some((p) => p.mine));
+          const left = s.items.reduce((n, i) => n + i.spots - i.people.length, 0);
+          return (
+            <li key={s.id} className="rows__item">
+              <div className="rows__main">
+                <p className="rows__title">{s.title}</p>
+                <p className="muted">{[dayName(s.day), mine.length > 0 ? `you: ${mine.map((i) => i.name).join(", ")}` : left > 0 ? `${plural(left, "spot")} left` : "full"].join(" · ")}</p>
+              </div>
+              <button type="button" className={cx("btn btn--sm", mine.length === 0 && left > 0 ? "btn--primary" : "btn--ghost")} aria-label={`Open the sign-up sheet for ${s.title}`} onClick={() => navigate("events")}>
+                {mine.length === 0 && left > 0 ? "Sign up" : "Open"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// The latest homework from each child's classes, with a box to tick when it's done.
+function Homework({ students, notify }) {
+  const list = useResource(homeworkApi.mine, { interval: 60000 });
+  const [saving, setSaving] = useState({}); // ticks shown before the server has answered
+  const { run } = useAction(notify);
+  const tick = (key, h, done) =>
+    run(key, async () => {
+      setSaving((s) => ({ ...s, [key]: done }));
+      try {
+        await homeworkApi.tick(h.newsletter_id, h.student_id, done);
+      } finally {
+        await list.reload();
+        setSaving((s) => ({ ...s, [key]: undefined }));
+      }
+    });
+  if (!list.data?.length) return null;
+  return (
+    <section className="panel home-grid__wide" aria-labelledby="homework-title">
+      <h2 id="homework-title" className="panel__title">
+        Homework
+      </h2>
+      <div className="homework">
+        {students
+          .filter((s) => list.data.some((h) => h.student_id === s.id))
+          .map((s) => (
+            <div key={s.id}>
+              <h3 className="rows__title">{s.first_name}</h3>
+              {list.data
+                .filter((h) => h.student_id === s.id)
+                .map((h) => {
+                  const key = `${h.newsletter_id}-${s.id}`;
+                  const done = saving[key] ?? h.done;
+                  return (
+                    <label key={key} className={cx("homework__item", done && "is-done")}>
+                      <input
+                        type="checkbox"
+                        checked={done}
+                        onChange={(e) => tick(key, h, e.target.checked)}
+                      />
+                      <span>
+                        <span className="prewrap">{h.homework}</span>
+                        <span className="table__sub">
+                          {h.class_name}, {formatDay(h.sunday, { month: "short", day: "numeric" })}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
+          ))}
+      </div>
+    </section>
   );
 }
 

@@ -3,7 +3,6 @@
 import { useCallback, useState } from "react";
 import { CreditCard, Download, Pencil, Plus, Settings2, Trash2, Users } from "lucide-react";
 import { tuitionApi } from "../api/endpoints";
-import { isPrincipal, useAuth } from "../auth/context";
 import DataTable from "../components/DataTable";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
@@ -16,15 +15,14 @@ const TABS = [
 ];
 
 export default function PaymentsView({ notify }) {
-  const principal = isPrincipal(useAuth().user);
   const [tab, setTab] = useState("report");
   return (
     <div className="page">
       <PageHeader eyebrow="Tuition" icon={CreditCard} title="Payments" description="Record each payment you receive. Until you do, parents keep getting reminder emails." />
       <div className="page-tabs">
-        <Segmented label="Section" options={principal ? TABS : TABS.filter((t) => t.value !== "fees")} value={tab} onChange={setTab} />
+        <Segmented label="Section" options={TABS} value={tab} onChange={setTab} />
       </div>
-      {tab === "report" && <Report notify={notify} onSetUp={principal ? () => setTab("fees") : null} />}
+      {tab === "report" && <Report notify={notify} onSetUp={() => setTab("fees")} />}
       {tab === "families" && <Families notify={notify} />}
       {tab === "fees" && <Fees notify={notify} onSaved={() => setTab("report")} />}
     </div>
@@ -54,13 +52,11 @@ function Report({ notify, onSetUp }) {
     return (
       <EmptyState
         icon={Settings2}
-        title={onSetUp ? "Set the fees first" : "The Principal hasn't set the fees yet"}
+        title="Set the fees first"
         action={
-          onSetUp && (
-            <button type="button" className="btn btn--primary" onClick={onSetUp}>
-              Set the fees
-            </button>
-          )
+          <button type="button" className="btn btn--primary" onClick={onSetUp}>
+            Set the fees
+          </button>
         }
       >
         Once you save the monthly and quarterly fees, each family with an approved child is billed automatically.
@@ -124,7 +120,7 @@ function Report({ notify, onSetUp }) {
               ]}
             />
           </div>
-          {shown.length === 0 ? <p className="muted">No families here.</p> : <Charges label={`Payments for ${r.label}`} charges={shown} canChangeAmount={!!onSetUp} notify={notify} reload={report.reload} />}
+          {shown.length === 0 ? <p className="muted">No families here.</p> : <Charges label={`Payments for ${r.label}`} charges={shown} notify={notify} reload={report.reload} />}
         </>
       )}
     </>
@@ -132,7 +128,7 @@ function Report({ notify, onSetUp }) {
 }
 
 // One line per family. Recording a payment or changing the amount opens under the line.
-function Charges({ label, charges, canChangeAmount, notify, reload }) {
+function Charges({ label, charges, notify, reload }) {
   const [open, setOpen] = useState(null); // { id, what: "pay" | "amount" | a payment being removed }
   const { run, busy } = useAction(notify);
   const close = () => {
@@ -194,7 +190,7 @@ function Charges({ label, charges, canChangeAmount, notify, reload }) {
       label: "Status",
       brief: true,
       value: (c) => ["overdue", "due", "partial", "paid", "waived"].indexOf(c.status),
-      render: (c) => <Pill tone={CHARGE_STATUS[c.status].tone}>{CHARGE_STATUS[c.status].label}</Pill>,
+      render: (c) => (c.notice ? <Pill tone="info">Check: sent?</Pill> : <Pill tone={CHARGE_STATUS[c.status].tone}>{CHARGE_STATUS[c.status].label}</Pill>),
     },
     {
       key: "actions",
@@ -208,17 +204,16 @@ function Charges({ label, charges, canChangeAmount, notify, reload }) {
               Record payment
             </button>
           )}
-          {canChangeAmount && (
-            <button type="button" className="icon-btn" onClick={() => toggle(c, "amount")} aria-expanded={isOpen(c, "amount")} aria-label={`Change amount for ${fullName(c.family)}`} title="Change amount">
-              <Pencil size={15} aria-hidden="true" />
-            </button>
-          )}
+          <button type="button" className="icon-btn" onClick={() => toggle(c, "amount")} aria-expanded={isOpen(c, "amount")} aria-label={`Change amount for ${fullName(c.family)}`} title="Change amount">
+            <Pencil size={15} aria-hidden="true" />
+          </button>
         </span>
       ),
     },
   ];
 
   const detail = (c) => {
+    if (c.notice && open?.id !== c.id) return <Notice charge={c} busy={busy} run={run} reload={reload} />;
     if (open?.id !== c.id) return null;
     if (open.what === "pay") return <PaymentForm charge={c} busy={busy === "pay"} onSubmit={(fields) => run("pay", () => tuitionApi.pay(c.id, fields), { success: "Payment recorded." }).then((ok) => ok && close())} />;
     if (open.what === "amount")
@@ -238,6 +233,27 @@ function Charges({ label, charges, canChangeAmount, notify, reload }) {
   };
 
   return <DataTable label={label} columns={columns} rows={charges} rowLabel={(c) => fullName(c.family)} initialSort="family" renderDetail={detail} />;
+}
+
+// A parent says they sent this. Confirming records it as a payment.
+function Notice({ charge: c, busy, run, reload }) {
+  const n = c.notice;
+  return (
+    <div className="notice notice--payment">
+      <span>
+        {c.family.first_name} says they sent <strong>{usd(n.amount_cents)}</strong> by {PAYMENT_METHODS[n.method]} on {formatDay(n.sent_on)}
+        {n.note && ` (${n.note})`}. Has it arrived?
+      </span>
+      <span className="rows__tools">
+        <ActionButton className="btn btn--primary btn--sm" busy={busy === `yes-${n.id}`} onClick={() => run(`yes-${n.id}`, () => tuitionApi.confirmNotice(n.id), { success: "Payment recorded.", after: reload })}>
+          Yes, record it
+        </ActionButton>
+        <ActionButton className="btn btn--ghost btn--sm" busy={busy === `no-${n.id}`} onClick={() => run(`no-${n.id}`, () => tuitionApi.rejectNotice(n.id), { success: "We told them it hasn't arrived.", after: reload })}>
+          Not received
+        </ActionButton>
+      </span>
+    </div>
+  );
 }
 
 function PaymentForm({ charge, busy, onSubmit }) {

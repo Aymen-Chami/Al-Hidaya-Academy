@@ -132,6 +132,9 @@ class SchoolInfo(Base):
     class_times: Mapped[str] = mapped_column(Text)
     address: Mapped[str] = mapped_column(Text)
     contact: Mapped[str] = mapped_column(Text)
+    # The Sundays with class run between these; no dates = the calendar shows events only.
+    first_day: Mapped[date | None]
+    last_day: Mapped[date | None]
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (CheckConstraint("id = 1", name="single_row"),)

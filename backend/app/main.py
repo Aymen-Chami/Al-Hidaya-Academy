@@ -16,11 +16,14 @@ from app.api.routes import (
     auth,
     classes,
     communication,
+    community,
     family,
     health,
     progress,
+    reports,
     school,
     teacher,
+    timesheets,
     tuition,
 )
 from app.core.config import get_settings
@@ -74,6 +77,7 @@ def create_app() -> FastAPI:
         classes,
         family,
         teacher,
+        timesheets,
         attendance,
         admin_classes,
         admin_people,
@@ -82,6 +86,8 @@ def create_app() -> FastAPI:
         tuition,
         progress,
         communication,
+        community,
+        reports,
         school,
     ):
         api.include_router(module.router)

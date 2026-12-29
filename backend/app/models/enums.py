@@ -8,14 +8,12 @@ class Role(StrEnum):
     TEACHER = "teacher"
     MANAGEMENT = "management"
     PRINCIPAL = "principal"
-    TREASURER = "treasurer"  # records payments; no access to children, classes or accounts
 
 
 ADMIN_ROLES = frozenset({Role.MANAGEMENT, Role.PRINCIPAL})
 PRINCIPAL_ROLES = frozenset({Role.PRINCIPAL})
-TUITION_ROLES = frozenset({Role.PRINCIPAL, Role.TREASURER})
 # Must also enter a code from their email when they log in.
-LOGIN_CODE_ROLES = frozenset({Role.MANAGEMENT, Role.PRINCIPAL, Role.TREASURER})
+LOGIN_CODE_ROLES = ADMIN_ROLES
 TEACHER_ROLES = frozenset({Role.TEACHER})
 # Who may be assigned as a class's teacher (only Role.TEACHER may self-claim).
 CAN_TEACH_ROLES = frozenset({Role.TEACHER, Role.MANAGEMENT, Role.PRINCIPAL})
@@ -83,6 +81,17 @@ class Audience(StrEnum):
     FAMILIES = "families"
     STAFF = "staff"
     EVERYONE = "everyone"
+
+
+class EventKind(StrEnum):
+    NO_CLASS = "no_class"
+    EXAM = "exam"
+    EVENT = "event"
+
+
+class ItemKind(StrEnum):
+    HELP = "help"
+    BRING = "bring"
 
 
 class ThreadKind(StrEnum):

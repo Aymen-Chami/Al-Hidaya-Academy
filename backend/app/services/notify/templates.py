@@ -115,7 +115,8 @@ def _absence_alert(p: dict[str, Any]) -> tuple[str, str]:
         f"Marked absent on {p['day']}: {names}",
         f"Assalamu alaikum {p['first_name']},\n\nOn {p['day']}, we marked absent:\n{lines}\n\n"
         "If you knew about this, there's nothing to do. If you expected them to be in class, please contact the "
-        "school right away." + SIGNATURE,
+        "school right away.\n\nNext time, you can tell us ahead: "
+        f"{get_settings().app_base_url}/#/absences" + SIGNATURE,
     )
 
 
@@ -160,9 +161,47 @@ def _payment_reminder(p: dict[str, Any]) -> tuple[str, str]:
     return (
         f"Tuition reminder: {p['total']} {'due' if p['due_now'] else 'due soon'}",
         f"Assalamu alaikum {p['first_name']},\n\n{intro}\n{lines}{total}{how}\n\n"
-        "If you've already paid, thank you. Please let us know so we can record it, and these reminders will "
-        "stop. If paying is difficult right now, please talk to us. "
-        f"You can see your payments at {get_settings().app_base_url}/#/my-payments." + SIGNATURE,
+        "If you've already paid, thank you. Press “I sent a payment” on your Payments page, and these reminders "
+        "will pause while we check. If paying is difficult right now, please talk to us. "
+        f"Your payments: {get_settings().app_base_url}/#/my-payments" + SIGNATURE,
+    )
+
+
+def _payment_not_found(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"We couldn't find your payment for {p['label']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThank you for telling us you sent {p['amount']} for {p['label']}. "
+        "We looked, and it hasn't reached us. Please check that it went through, or reply in the app with "
+        "the details so we can look again: "
+        f"{get_settings().app_base_url}/#/messages" + SIGNATURE,
+    )
+
+
+def _event_cancelled(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"Cancelled: {p['title']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThank you for offering to help with {p['title']} on {p['day']}. "
+        "It's no longer planned, so there's nothing you need to do or bring." + SIGNATURE,
+    )
+
+
+def _event_reminder(p: dict[str, Any]) -> tuple[str, str]:
+    lines = "\n".join(f"- {i}" for i in p["items"])
+    return (
+        f"Tomorrow: {p['title']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThank you for helping with {p['title']} tomorrow, {p['day']}. "
+        f"You signed up for:\n{lines}\n\n"
+        f"If you can't make it, please take your name off so someone else can step in: "
+        f"{get_settings().app_base_url}/#/events" + SIGNATURE,
+    )
+
+
+def _pay_entered(p: dict[str, Any]) -> tuple[str, str]:
+    # No amount here: email can be read by others, the app can't.
+    return (
+        f"Your payment for {p['month']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThe Principal has {p['what']} your payment for {p['month']}. "
+        f"Log in to see it: {get_settings().app_base_url}/#/my-hours" + SIGNATURE,
     )
 
 
@@ -201,6 +240,10 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "weekly_newsletter": _weekly_newsletter,
     "announcement": _announcement,
     "removal_decided": _removal_decided,
+    "payment_not_found": _payment_not_found,
+    "event_cancelled": _event_cancelled,
+    "event_reminder": _event_reminder,
+    "pay_entered": _pay_entered,
     "new_message": _new_message,
     "newsletter_reminder": _newsletter_reminder,
 }

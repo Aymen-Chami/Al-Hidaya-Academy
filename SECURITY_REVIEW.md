@@ -14,7 +14,9 @@ Follow README.md, then `python -m app.cli seed`. Run `RUN_SLOW=1 uv run pytest` 
 |---|---|
 | Can a parent reach another family's child, report, charges or messages by changing an id? | `app/api/routes/family.py`, `communication.py`, `progress.py`, `tuition.py`, `school.py`, `tests/test_rbac.py` |
 | Can a teacher see safety information or records for a class they don't teach, or after a child leaves? | `services/queries/school.py`, `services/queries/progress.py` |
-| Can the Treasurer reach anything besides tuition? | `app/api/deps.py`, `tests/test_rbac.py` |
+| Can a parent report an absence, tick homework, see a receipt or mark a payment for another family? | `app/api/routes/community.py`, `tuition.py`, `tests/test_community.py` |
+| Can "I sent a payment" ever count as paid without the Principal? | `services/engine/tuition.py` (`notify_paid`, `confirm_notice`) |
+| Can anyone but the Principal and that teacher see hours or pay (also through alerts, emails or the audit log)? | `app/api/routes/timesheets.py`, `services/queries/timesheets.py`, `tests/test_community.py` |
 | Can the login code be skipped, guessed or reused? | `services/auth/flows.py` |
 | Do sessions end on logout, password change and deactivation? | `services/auth/` |
 | Can linking a child to a parent expose the wrong child? | `services/engine/people.py` (`link_to_family`) |

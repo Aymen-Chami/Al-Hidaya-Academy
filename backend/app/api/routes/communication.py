@@ -10,7 +10,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import not_found
 from app.models import answers_t, assistant_questions_t
-from app.models.enums import ADMIN_ROLES, TUITION_ROLES, Role
+from app.models.enums import ADMIN_ROLES, Role
 from app.schemas.communication import (
     AlertsOut,
     AnswerIn,
@@ -34,7 +34,7 @@ from app.services import assistant
 from app.services.engine import messages as engine
 from app.services.engine.newsletter import last_sunday, save_newsletter
 from app.services.engine.tx import engine_tx
-from app.services.queries import messages, tuition
+from app.services.queries import messages, timesheets, tuition
 from app.services.queries.newsletter import family_newsletters, newsletter_status
 from app.services.queries.school import removal_requests
 
@@ -170,6 +170,9 @@ async def my_alerts(user: CurrentUser, session: SessionDep) -> AlertsOut:
         messages=await messages.unread_count(session, user),
         payments=owed,
         newsletters=missing,
-        overdue=await tuition.overdue_families(session) if user.role in TUITION_ROLES else 0,
+        overdue=await tuition.overdue_families(session) if user.role == Role.PRINCIPAL else 0,
+        payment_notices=await tuition.open_notices(session) if user.role == Role.PRINCIPAL else 0,
+        timesheets=await timesheets.waiting(session) if user.role == Role.PRINCIPAL else 0,
+        has_timesheet=user.role == Role.TEACHER and await timesheets.has_page(session, user.id),
         removals=len(await removal_requests(session)) if user.role == Role.PRINCIPAL else 0,
     )

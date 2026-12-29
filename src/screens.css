@@ -3128,3 +3128,265 @@ form.form-row {
   border-radius: var(--radius-md);
   background: var(--color-surface-2);
 }
+
+/* 20. At a glance (staff Home) ---------------------------------------------------- */
+.glance {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: var(--space-4);
+}
+
+.glance__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  box-shadow: var(--shadow-sm);
+  color: inherit;
+  text-align: left;
+}
+
+button.glance__card {
+  padding-right: var(--space-10);
+}
+
+button.glance__card:hover,
+.glance__card.is-open {
+  border-color: var(--color-accent);
+}
+
+.glance__list a {
+  color: var(--color-indigo-strong);
+}
+
+.glance__value {
+  font-family: var(--font-display);
+  font-size: 1.625rem;
+  line-height: var(--leading-tight);
+  font-weight: 700;
+}
+
+.glance__value--warn {
+  color: var(--color-danger);
+}
+
+.glance__label {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+.glance__chevron {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  color: var(--color-ink-subtle);
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.is-open > .glance__chevron {
+  transform: rotate(180deg);
+}
+
+.glance__list {
+  margin-top: var(--space-4);
+}
+
+/* 21. Homework, calendar and small forms --------------------------------------------- */
+.homework {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.homework__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+
+.homework__item input {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  accent-color: var(--color-accent-strong);
+}
+
+.homework__item.is-done .prewrap {
+  color: var(--color-ink-muted);
+  text-decoration: line-through;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices .check {
+  margin: 0;
+}
+
+.calendar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.calendar-tools .btn {
+  text-decoration: none;
+}
+
+.calendar-tools .btn--link {
+  text-decoration: underline;
+}
+
+.calendar-month {
+  margin-top: var(--space-4);
+}
+
+.calendar-day {
+  flex: 0 0 9.5rem;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.form-grid--even {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+
+.inline-form--fields {
+  align-items: flex-end;
+}
+
+.inline-form--fields .field {
+  flex: 0 1 240px;
+}
+
+.notice--payment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .calendar-day {
+    flex-basis: 100%;
+  }
+  .inline-form--fields .field {
+    flex: 1 1 100%;
+  }
+}
+
+/* 22. Event sheets and teacher hours --------------------------------------------------- */
+.takers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.takers li {
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  overflow-wrap: anywhere;
+}
+
+.takers .is-mine {
+  background: var(--color-accent-soft);
+  font-weight: 600;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lines legend {
+  margin-bottom: var(--space-2);
+}
+
+.lines__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.lines__row select.input {
+  width: 108px;
+}
+
+.lines__name {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.lines__spots {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.lines__spots .input {
+  width: 76px;
+}
+
+.lines__tools {
+  display: inline-flex;
+}
+
+.pay {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+
+.pay__amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .lines__row {
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--color-line);
+  }
+  .lines__name {
+    flex-basis: calc(100% - 120px);
+  }
+}

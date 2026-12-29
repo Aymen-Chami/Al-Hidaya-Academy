@@ -181,9 +181,8 @@ async def test_the_chart_counts_each_charge_in_the_month_it_is_due(app, at):
     assert got == [{"month": october["due_date"][:8] + "01", "billed_cents": 5000, "paid_cents": 2000}]
 
 
-async def test_overdue_families_are_counted_for_the_principal_and_treasurer(app, at):
+async def test_overdue_families_are_counted_for_the_principal(app, at):
     principal, fam = await start(app)
-    treasurer = await f.create_user(Role.TREASURER)
 
     async def overdue(user):
         async with await f.login(app, user) as c:
@@ -191,7 +190,7 @@ async def test_overdue_families_are_counted_for_the_principal_and_treasurer(app,
 
     assert await overdue(principal) == 0  # billed, not due yet
     at(2026, 11, 20)
-    assert [await overdue(u) for u in (principal, treasurer, fam)] == [1, 1, 0]
+    assert [await overdue(u) for u in (principal, fam)] == [1, 0]
     for charge in await charges_of(app, fam):
         await pay(app, principal, charge, 5000)
     assert await overdue(principal) == 0

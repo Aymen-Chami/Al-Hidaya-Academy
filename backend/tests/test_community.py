@@ -1,0 +1,422 @@
+"""Reported absences, the calendar, homework, "I sent a payment", volunteering, and the reports."""
+
+from datetime import UTC, date, datetime
+
+import pytest
+from sqlalchemy import select
+
+from app.db.session import get_db
+from app.models import attendance_t, enrollment_changes_t
+from app.models.enums import Role
+from app.services.calendar_ics import render_ics
+from app.services.engine import enrollments, people
+from app.services.engine.enrollment_log import record_changes
+from app.services.engine.tx import engine_tx
+from app.services.notify.scheduled import run_scheduled
+from tests import factories as f
+from tests.test_tuition import FEES
+
+V1 = "/api/v1"
+SUNDAYS = ["2026-10-04", "2026-10-11", "2026-10-18", "2026-10-25"]
+
+
+@pytest.fixture
+def at(frozen_clock):
+    def move(*ymd, hour=20):  # 20:00 UTC is midday at the school
+        frozen_clock.now = datetime(*ymd, hour, tzinfo=UTC)
+
+    move(2026, 10, 1)
+    return move
+
+
+async def school(children=1, classes=1):
+    """A principal, a teacher per class, and a family whose children are approved in every class."""
+    principal = await f.create_user(Role.PRINCIPAL)
+    fam, kids = await f.create_family(children)
+    made = []
+    for period in list(f.Period)[:classes]:
+        teacher = await f.create_user(Role.TEACHER)
+        cls = await f.create_class(teacher=teacher, period=period)
+        for kid in kids:
+            enrollment = await f.sign_up(fam, kid, cls)
+            async with engine_tx() as tx:
+                await enrollments.approve(tx, f.actor(principal), enrollment)
+        made.append((cls, teacher))
+    return principal, fam, kids, made
+
+
+async def marks():
+    async with get_db().sessionmaker() as session:
+        rows = await session.execute(select(attendance_t).order_by(attendance_t.c.class_id))
+        return [(r.day.isoformat(), r.status.value, r.note) for r in rows]
+
+
+async def mark(app, user, cls, day, **statuses):
+    async with await f.login(app, user) as c:
+        body = {"marks": [{"student_id": int(k[1:]), "status": v} for k, v in statuses.items()]}
+        r = await c.put(f"{V1}/attendance/classes/{cls}/days/{day}", json=body)
+        assert r.status_code == 204, r.text
+
+
+# ---------------------------------------------------------------- absences
+
+
+async def test_a_reported_absence_is_marked_in_every_class_that_day(app, at):
+    _, fam, (kid,), classes = await school(classes=2)
+    other_teacher = await f.create_user(Role.TEACHER)
+    report = {"student_id": kid, "day": SUNDAYS[0], "note": "Travel"}
+    async with await f.login(app, fam) as c:
+        assert (await c.post(f"{V1}/me/absences", json=report)).status_code == 204
+        assert await marks() == []  # not before the day
+        (mine,) = (await c.get(f"{V1}/me/absences")).json()
+        assert mine["can_cancel"]
+        for teacher, seen in ((classes[0][1], 1), (other_teacher, 0)):
+            async with await f.login(app, teacher) as t:
+                assert len((await t.get(f"{V1}/absences")).json()) == seen
+        at(2026, 10, 4, hour=15)
+        await run_scheduled()
+        assert await marks() == [(SUNDAYS[0], "other", "Travel")] * 2
+        assert (await c.delete(f"{V1}/me/absences/{mine['id']}")).json()["error"]["code"] == "ALREADY_MARKED"
+    # The child came after all: the teacher's change stays, and nobody is told they were absent.
+    await mark(app, classes[0][1], classes[0][0], SUNDAYS[0], **{f"s{kid}": "on_time"})
+    await run_scheduled()
+    assert [m[1] for m in await marks()] == ["on_time", "other"]
+    at(2026, 10, 4, hour=23)
+    await run_scheduled()
+    assert await f.outbox("absence_alert") == []
+
+
+async def test_absences_belong_to_the_childs_family(app, at):
+    _, fam, (kid,), _ = await school()
+    stranger = await f.create_user()
+    report = {"student_id": kid, "day": SUNDAYS[0], "note": "Sick"}
+    async with await f.login(app, stranger) as c, await f.login(app, fam) as mine:
+        assert (await c.post(f"{V1}/me/absences", json=report)).status_code == 404
+        assert (await mine.post(f"{V1}/me/absences", json={**report, "day": "2026-09-27"})).status_code == 422
+        await mine.post(f"{V1}/me/absences", json=report)
+        await mine.post(f"{V1}/me/absences", json={**report, "note": "Travel"})  # changes the reason
+        (row,) = (await mine.get(f"{V1}/me/absences")).json()
+        assert row["note"] == "Travel" and (await c.get(f"{V1}/me/absences")).json() == []
+        assert (await c.delete(f"{V1}/me/absences/{row['id']}")).status_code == 404
+        assert (await mine.delete(f"{V1}/me/absences/{row['id']}")).status_code == 204
+    at(2026, 10, 4)
+    await run_scheduled()
+    assert await marks() == []
+
+
+# ---------------------------------------------------------------- calendar
+
+
+async def test_class_sundays_skip_the_days_without_class(app, at):
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, principal) as c, f.make_client(app) as visitor:
+        dates = {"first_day": "2026-10-01", "last_day": "2026-10-31"}
+        assert (await c.put(f"{V1}/calendar/dates", json=dates)).status_code == 204
+        event = {"kind": "no_class", "title": "Fall break", "first_day": "2026-10-10", "last_day": "2026-10-12"}
+        made = await c.post(f"{V1}/calendar/events", json=event)
+        got = (await visitor.get(f"{V1}/calendar")).json()
+        assert got["class_days"] == [SUNDAYS[0], *SUNDAYS[2:]] and len(got["events"]) == 1
+        ics = (await visitor.get(f"{V1}/calendar.ics")).text
+        assert ics.count("BEGIN:VEVENT") == 4 and "DTEND;VALUE=DATE:20261013" in ics
+        backwards = {**event, "last_day": "2026-10-01"}
+        assert (await c.post(f"{V1}/calendar/events", json=backwards)).status_code == 422
+        assert (await c.delete(f"{V1}/calendar/events/{made.json()['id']}")).status_code == 204
+        # The front page text and the dates are saved separately.
+        await c.put(f"{V1}/school-info", json={"class_times": "10 to 1", "address": "", "contact": ""})
+        assert len((await visitor.get(f"{V1}/calendar")).json()["class_days"]) == 4
+
+
+def test_calendar_text_is_escaped_and_folded():
+    day = date(2026, 10, 4)
+    entry = {
+        "uid": "1",
+        "title": "Eid; fun, food\\",
+        "first_day": day,
+        "last_day": day,
+        "details": "عيد " * 40 + "\nEND:VEVENT",
+    }
+    ics = render_ics([entry], datetime(2026, 1, 1, tzinfo=UTC))
+    assert "SUMMARY:Eid\\; fun\\, food\\\\\r\n" in ics
+    assert ics.count("\r\nEND:VEVENT\r\n") == 1
+    assert all(len(line.encode()) <= 75 for line in ics.split("\r\n"))
+
+
+# ---------------------------------------------------------------- homework
+
+
+async def test_homework_is_ticked_per_child(app, at):
+    _, fam, (one, two), ((cls, teacher),) = await school(children=2)
+    stranger = await f.create_user()
+    at(2026, 10, 5)
+    async with await f.login(app, teacher) as c:
+        for sunday, homework in (("2026-09-27", "Old"), (SUNDAYS[0], "Practice Al-Fatiha")):
+            body = {"covered": "Letters", "homework": homework}
+            assert (await c.put(f"{V1}/newsletters/{cls}/{sunday}", json=body)).status_code == 204
+    async with await f.login(app, fam) as c, await f.login(app, stranger) as x:
+        got = (await c.get(f"{V1}/me/homework")).json()
+        assert [(h["student_id"], h["homework"], h["done"]) for h in got] == [
+            (one, "Practice Al-Fatiha", False),
+            (two, "Practice Al-Fatiha", False),
+        ]
+        url = f"{V1}/me/homework/{got[0]['newsletter_id']}/{one}"
+        assert (await x.put(url, json={"done": True})).status_code == 404
+        for done in (True, True, False, True):
+            assert (await c.put(url, json={"done": done})).status_code == 204
+        assert [h["done"] for h in (await c.get(f"{V1}/me/homework")).json()] == [True, False]
+
+
+# ---------------------------------------------------------------- payments
+
+
+async def billed(app):
+    principal, fam, _, _ = await school()
+    async with await f.login(app, principal) as c:
+        await c.put(f"{V1}/tuition/settings", json=FEES)
+    async with await f.login(app, fam) as c:
+        return principal, fam, (await c.get(f"{V1}/me/payments")).json()["charges"][0]
+
+
+async def test_a_sent_payment_counts_only_once_confirmed_and_pauses_reminders(app, at):
+    principal, fam, charge = await billed(app)
+    stranger = await f.create_user()
+    at(2026, 10, 9)
+    url = f"{V1}/me/payments/{charge['id']}/notice"
+    sent = {"amount_cents": 5000, "method": "zelle", "sent_on": "2026-10-08", "note": None}
+    async with await f.login(app, fam) as c, await f.login(app, stranger) as x:
+        assert (await x.put(url, json=sent)).status_code == 404
+        assert (await c.put(url, json={**sent, "amount_cents": 5001})).status_code == 409
+        assert (await c.put(url, json=sent)).status_code == 204
+        before = len(await f.outbox("payment_reminder"))
+        await run_scheduled()
+        assert len(await f.outbox("payment_reminder")) == before
+        (mine, *_) = (await c.get(f"{V1}/me/payments")).json()["charges"]
+        assert mine["paid_cents"] == 0 and mine["notice"]["amount_cents"] == 5000
+        async with await f.login(app, principal) as boss:
+            assert (await boss.get(f"{V1}/me/alerts")).json()["payment_notices"] == 1
+            assert (await boss.post(f"{V1}/tuition/notices/{mine['notice']['id']}/reject")).status_code == 204
+            assert len(await f.outbox("payment_not_found")) == 1
+            await run_scheduled()
+            assert len(await f.outbox("payment_reminder")) == before + 1  # reminders are back
+            await c.put(url, json=sent)
+            (mine, *_) = (await c.get(f"{V1}/me/payments")).json()["charges"]
+            assert (await boss.post(f"{V1}/tuition/notices/{mine['notice']['id']}/confirm")).status_code == 201
+        (mine, *_) = (await c.get(f"{V1}/me/payments")).json()["charges"]
+        assert mine["status"] == "paid" and mine["notice"] is None and mine["payments"][0]["paid_on"] == "2026-10-08"
+
+
+async def test_an_unchecked_notice_stops_pausing_reminders_after_a_week(app, at):
+    _, fam, charge = await billed(app)
+    async with await f.login(app, fam) as c:
+        sent = {"amount_cents": 5000, "method": "check", "sent_on": "2026-10-01"}
+        await c.put(f"{V1}/me/payments/{charge['id']}/notice", json=sent)
+    for day, reminders in ((7, 0), (9, 1)):
+        at(2026, 10, day)
+        await run_scheduled()
+        assert len(await f.outbox("payment_reminder")) == reminders
+
+
+async def test_receipts_are_only_for_the_family_that_paid(app, at):
+    principal, fam, charge = await billed(app)
+    async with await f.login(app, principal) as c:
+        body = {"amount_cents": 5000, "method": "cash", "paid_on": "2026-10-01"}
+        payment = (await c.post(f"{V1}/tuition/charges/{charge['id']}/payments", json=body)).json()["id"]
+        assert (await c.get(f"{V1}/me/receipts.pdf", params={"payment_id": payment})).status_code == 404
+    async with await f.login(app, fam) as c:
+        for params in ({"payment_id": payment}, {"year": 2026}, {}):
+            r = await c.get(f"{V1}/me/receipts.pdf", params=params)
+            assert r.status_code == 200 and r.content.startswith(b"%PDF")
+        assert (await c.get(f"{V1}/me/receipts.pdf", params={"year": 2025})).status_code == 404
+
+
+# ---------------------------------------------------------------- event sign-up sheets
+
+
+def potluck(**changes):
+    items = [{"kind": "bring", "name": "Snacks", "spots": 2}, {"kind": "help", "name": "Set up", "spots": 1}]
+    return {"title": "Potluck", "details": "", "day": SUNDAYS[0], "items": items, **changes}
+
+
+async def test_parents_fill_a_sheet_until_the_spots_run_out(app, at):
+    manager = await f.create_user(Role.MANAGEMENT)
+    one, _ = await f.create_child()
+    two = await f.create_user()
+    async with await f.login(app, manager) as staff, await f.login(app, one) as a, await f.login(app, two) as b:
+        sheet = (await staff.post(f"{V1}/events", json=potluck(announce=True))).json()["id"]
+        (mail,) = await f.outbox("announcement")  # families only: "two" has no child
+        assert mail["to_email"] == one.email and "/#/events" in mail["params"]["body"]
+        (seen,) = (await a.get(f"{V1}/events")).json()
+        snacks, setup = (f"{V1}/events/items/{i['id']}/me" for i in seen["items"])
+        assert (await a.put(snacks, json={"note": "Fruit"})).status_code == 204
+        assert (await a.put(snacks, json={"note": "Fruit salad"})).status_code == 204  # changes the note
+        assert (await a.put(setup, json={})).status_code == 204
+        assert (await b.put(setup, json={})).json()["error"]["code"] == "SPOTS_FULL"
+        (seen,) = (await b.get(f"{V1}/events")).json()
+        (person,) = seen["items"][0]["people"]
+        assert person == {"name": f"{one.first_name} T.", "email": None, "note": "Fruit salad", "mine": False}
+        (seen,) = (await staff.get(f"{V1}/events")).json()
+        assert seen["items"][0]["people"][0]["email"] == one.email
+
+        # Lines people signed up for can't quietly disappear or shrink.
+        keep_setup = [{"id": seen["items"][1]["id"], "kind": "help", "name": "Set up", "spots": 3}]
+        url = f"{V1}/events/{sheet}"
+        assert (await staff.put(url, json=potluck(items=keep_setup))).json()["error"]["code"] == "SPOTS_TAKEN"
+        await a.delete(snacks)
+        assert (await staff.put(url, json=potluck(items=keep_setup))).status_code == 204
+        assert (await b.put(setup, json={})).status_code == 204
+        assert (await b.put(snacks, json={})).status_code == 404
+
+        at(2026, 10, 3)
+        await run_scheduled()
+        await run_scheduled()
+        assert {m["to_email"] for m in await f.outbox("event_reminder")} == {one.email, two.email}
+        assert len(await f.outbox("event_reminder")) == 2
+        assert (await staff.delete(url)).status_code == 204
+    assert len(await f.outbox("event_cancelled")) == 2
+
+
+async def test_sheet_lines_belong_to_their_sheet(app, at):
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, principal) as c:
+        ids = [(await c.post(f"{V1}/events", json=potluck())).json()["id"] for _ in range(2)]
+        line = (await c.get(f"{V1}/events")).json()[0]["items"][0]
+        stolen = potluck(items=[{"id": line["id"], "kind": "help", "name": "Mine", "spots": 1}])
+        assert (await c.put(f"{V1}/events/{ids[1]}", json=stolen)).status_code == 404
+        assert (await c.post(f"{V1}/events", json=potluck(items=[]))).status_code == 422
+    assert await f.outbox("announcement") == []
+
+
+# ---------------------------------------------------------------- teachers' hours
+
+
+async def test_hours_and_pay_are_between_the_principal_and_that_teacher(app, at):
+    principal = await f.create_user(Role.PRINCIPAL)
+    teacher, other = await f.create_user(Role.TEACHER), await f.create_user(Role.TEACHER)
+    at(2026, 11, 2)
+    entry = {"day": "2026-10-04", "minutes": 150, "note": "Teaching"}
+    async with await f.login(app, principal) as boss, await f.login(app, teacher) as t, await f.login(app, other) as o:
+        assert (await t.post(f"{V1}/me/timesheet", json=entry)).status_code == 403  # not turned on
+        for who in (teacher, other):
+            r = await boss.put(f"{V1}/timesheets/{who.id}/access", json={"enabled": True})
+            assert r.status_code == 204
+        made = (await t.post(f"{V1}/me/timesheet", json=entry)).json()["id"]
+        assert (await t.post(f"{V1}/me/timesheet", json={**entry, "day": "2026-11-03"})).status_code == 422
+        assert (await t.post(f"{V1}/me/timesheet", json={**entry, "minutes": 1400})).status_code == 409  # over 24 hours
+        assert (await o.put(f"{V1}/me/timesheet/{made}", json=entry)).status_code == 404
+        assert (await o.get(f"{V1}/me/timesheet")).json() == {"enabled": True, "months": []}
+        assert (await boss.get(f"{V1}/me/alerts")).json()["timesheets"] == 1
+
+        url = f"{V1}/timesheets/{teacher.id}/2026-10-01"
+        pay = {"minutes": 150, "amount_cents": 7500, "paid_on": None, "note": "Thank you"}
+        await t.put(f"{V1}/me/timesheet/{made}", json={**entry, "minutes": 180})
+        assert (await boss.put(url, json=pay)).json()["error"]["code"] == "HOURS_CHANGED"
+        assert (await boss.put(url, json={**pay, "minutes": 180})).status_code == 204
+        (mail,) = await f.outbox("pay_entered")
+        assert mail["to_email"] == teacher.email and "75" not in str({**mail["params"], "first_name": ""})
+
+        (month,) = (await t.get(f"{V1}/me/timesheet")).json()["months"]
+        assert month["pay"] == {**pay, "minutes": 180}
+        assert (await o.get(f"{V1}/me/timesheet")).json()["months"] == []
+        assert (await boss.get(f"{V1}/me/alerts")).json()["timesheets"] == 0
+        for r in (
+            await t.post(f"{V1}/me/timesheet", json=entry),
+            await t.put(f"{V1}/me/timesheet/{made}", json=entry),
+            await t.delete(f"{V1}/me/timesheet/{made}"),
+        ):
+            assert r.json()["error"]["code"] == "MONTH_CLOSED"
+        assert (await boss.delete(url)).status_code == 204  # opens the month again
+        assert (await t.put(f"{V1}/me/timesheet/{made}", json={**entry, "day": "2026-10-11"})).status_code == 204
+
+        await boss.put(f"{V1}/timesheets/{teacher.id}/access", json={"enabled": False})
+        assert (await t.post(f"{V1}/me/timesheet", json=entry)).status_code == 403
+        assert len((await t.get(f"{V1}/me/timesheet")).json()["months"]) == 1  # still there to read
+        rows = (await boss.get(f"{V1}/timesheets", params={"month": "2026-10-20"})).json()
+        assert {(r["teacher_id"], r["enabled"], r["minutes"]) for r in rows} == {
+            (teacher.id, False, 150),
+            (other.id, True, 0),
+        }
+        parent = await f.create_user()
+        r = await boss.put(f"{V1}/timesheets/{parent.id}/access", json={"enabled": True})
+        assert r.status_code == 404
+
+
+# ---------------------------------------------------------------- reports
+
+
+async def insights(app, user):
+    async with await f.login(app, user) as c:
+        return (await c.get(f"{V1}/admin/insights")).json()
+
+
+async def test_follow_up_counts_absences_in_a_row_without_the_excused_ones(app, at):
+    principal, _, (one, two), ((cls, teacher),) = await school(children=2)
+    at(2026, 10, 26)
+    for day, a in zip(SUNDAYS, ("absent", "absent", "other", "absent"), strict=True):
+        await mark(app, teacher, cls, day, **{f"s{one}": a, f"s{two}": "on_time"})
+    got = await insights(app, principal)
+    assert [(c["student_id"], c["absences_in_row"], c["rate"]) for c in got["follow_up"]] == [(one, 3, 0)]
+    assert got["latest_day"] == {"day": SUNDAYS[3], "came": 1, "expected": 2, "usual": 1}
+    async with await f.login(app, principal) as c:
+        body = {"absences_in_row": 4, "low_rate_percent": 1}
+        await c.put(f"{V1}/admin/follow-up-settings", json=body)
+        assert (await c.get(f"{V1}/admin/follow-up-settings")).json() == body
+    assert len((await insights(app, principal))["follow_up"]) == 1  # 0% is still under 1%
+    await mark(app, teacher, cls, SUNDAYS[3], **{f"s{one}": "tardy"})
+    assert (await insights(app, principal))["follow_up"] == []
+
+
+async def test_missing_safety_and_tuition_on_home(app, at):
+    principal, fam, charge = await billed(app)
+    manager = await f.create_user(Role.MANAGEMENT)
+    got = await insights(app, principal)
+    assert len(got["missing_safety"]) == 1 and got["missing_safety"][0]["email"] == fam.email
+    at(2026, 11, 10)
+    got = (await insights(app, principal))["quarter_tuition"]
+    assert (got["owed_cents"], got["late_cents"], len(got["late_families"])) == (5000, 5000, 1)
+    assert charge["due_date"] < "2026-10-11"
+    got = await insights(app, manager)
+    assert got["tuition"] is None and got["quarter_tuition"] is None
+
+
+async def test_reports_page(app, at):
+    principal, _, (kid,), ((cls, teacher),) = await school()
+    at(2026, 10, 8)
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{kid}": "tardy"})
+    async with await f.login(app, principal) as c:
+        got = (await c.get(f"{V1}/admin/reports")).json()
+    assert [(s["id"], s["students"], s["waitlist"]) for s in got["seats"]] == [(cls, 1, 0)]
+    assert [(x["tardy"], x["marks"]) for x in got["late"]] == [(1, 1)]
+    (t,) = got["teachers"]
+    assert (t["attendance_done"], t["attendance_due"], t["newsletters_done"], t["newsletters_due"]) == (1, 1, 0, 1)
+    async with await f.login(app, await f.create_user(Role.MANAGEMENT)) as c:
+        assert (await c.get(f"{V1}/admin/reports")).json()["teachers"] is None
+
+
+async def test_enrollment_changes_ignore_the_first_list_and_the_yearly_reset(app, at):
+    principal, _, _, ((cls, _),) = await school()
+    async with engine_tx() as tx:
+        await record_changes(tx)  # one child was already here
+    at(2026, 11, 2)
+    fam, kid = await f.create_child()
+    enrollment = await f.sign_up(fam, kid, cls)
+    async with engine_tx() as tx:
+        await enrollments.approve(tx, f.actor(principal), enrollment)
+        await record_changes(tx)
+        await record_changes(tx)
+    at(2026, 12, 1)
+    async with engine_tx() as tx:
+        await people.delete_student(tx, f.actor(principal), kid, as_staff=True)
+        await record_changes(tx)
+
+    async def months():
+        async with await f.login(app, principal) as c:
+            rows = (await c.get(f"{V1}/admin/reports")).json()["enrollment"]
+            return [(m["month"][:7], m["joined"], m["left"], m["total"]) for m in rows]
+
+    expected = [("2026-10", 0, 0, 1), ("2026-11", 1, 0, 2), ("2026-12", 0, 1, 1)]
+    assert await months() == expected
+    async with await f.login(app, principal) as c:
+        await c.post(f"{V1}/admin/year-reset", json={"confirm": True})
+    assert await months() == [*expected[:2], ("2026-12", 0, 1, 0)]
+    async with get_db().sessionmaker() as session:
+        rows = (await session.execute(select(enrollment_changes_t.c.counted))).scalars().all()
+    assert rows.count(False) == 2

@@ -23,7 +23,7 @@ Production-like on your machine (nginx + React build + API, no dev overrides, no
 docker compose -f docker-compose.yml up -d --build  # http://localhost:8080
 ```
 
-Demo accounts after `seed` (password `Password123!`): `principal@example.com`, `manager@example.com`, `treasurer@example.com` (these three also
+Demo accounts after `seed` (password `Password123!`): `principal@example.com`, `manager@example.com` (these two also
 need the emailed code, shown at http://localhost:8025),
 `teacher1@example.com`, `family1@example.com` (more in `backend/README.md`). Sign-up and password-reset
 codes are emailed; in development they land in Mailpit at http://localhost:8025.

@@ -7,7 +7,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.models import charges_t, enrollments_t, family_plans_t, payments_t, students_t, tuition_settings_t, users_t
+from app.models import (
+    charges_t,
+    enrollments_t,
+    family_plans_t,
+    payment_notices_t,
+    payments_t,
+    students_t,
+    tuition_settings_t,
+    users_t,
+)
 from app.models.enums import EnrollmentStatus, TuitionPlan
 
 
@@ -42,6 +51,8 @@ async def _charges(session: AsyncSession, *where: Any) -> list[dict]:
         )
     ).mappings():
         payments.setdefault(p["charge_id"], []).append(dict(p))
+    stmt = select(payment_notices_t).where(payment_notices_t.c.charge_id.in_([c["id"] for c in charges]))
+    notices = {n["charge_id"]: dict(n) for n in (await session.execute(stmt)).mappings()}
     out = []
     for c in charges:
         mine = payments.get(c["id"], [])
@@ -50,6 +61,7 @@ async def _charges(session: AsyncSession, *where: Any) -> list[dict]:
             {
                 **c,
                 "payments": mine,
+                "notice": notices.get(c["id"]),
                 "paid_cents": paid,
                 "balance_cents": c["amount_cents"] - paid,
                 "status": charge_status(c["amount_cents"], paid, c["due_date"], today),
@@ -95,6 +107,21 @@ async def report(session: AsyncSession, start: date, end: date) -> dict:
         "balance_cents": sum(c["balance_cents"] for c in charges),
         "by_method": by_method,
     }
+
+
+async def open_notices(session: AsyncSession) -> int:
+    return (await session.execute(select(func.count()).select_from(payment_notices_t))).scalar_one()
+
+
+async def family_payments(session: AsyncSession, family_id: int) -> list[dict]:
+    """Every payment this family made, oldest first, with what it was for."""
+    stmt = (
+        select(payments_t, charges_t.c.label)
+        .join(charges_t, charges_t.c.id == payments_t.c.charge_id)
+        .where(charges_t.c.family_id == family_id)
+        .order_by(payments_t.c.paid_on, payments_t.c.id)
+    )
+    return [dict(r) for r in (await session.execute(stmt)).mappings()]
 
 
 async def overdue_families(session: AsyncSession) -> int:

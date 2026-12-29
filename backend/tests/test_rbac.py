@@ -9,11 +9,10 @@ import pytest
 from app.models.enums import Role
 from tests import factories as f
 
-ALL = frozenset({"anon", "family", "teacher", "treasurer", "management", "principal"})
+ALL = frozenset({"anon", "family", "teacher", "management", "principal"})
 AUTH = ALL - {"anon"}
 ADMIN = frozenset({"management", "principal"})
 PRINCIPAL = frozenset({"principal"})
-TUITION = frozenset({"principal", "treasurer"})
 TEACHER = frozenset({"teacher"})
 CAN_TEACH = frozenset({"teacher", "management", "principal"})
 
@@ -83,6 +82,40 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/admin/removals/{student_id}"): PRINCIPAL,
     ("GET", "/admin/unlinked-students"): ADMIN,
     ("POST", "/admin/students/{student_id}/link"): ADMIN,
+    ("GET", "/me/absences"): AUTH,
+    ("POST", "/me/absences"): AUTH,
+    ("DELETE", "/me/absences/{report_id}"): AUTH,
+    ("GET", "/absences"): CAN_TEACH,
+    ("GET", "/calendar"): ALL,
+    ("GET", "/calendar.ics"): ALL,
+    ("PUT", "/calendar/dates"): ADMIN,
+    ("POST", "/calendar/events"): ADMIN,
+    ("PUT", "/calendar/events/{event_id}"): ADMIN,
+    ("DELETE", "/calendar/events/{event_id}"): ADMIN,
+    ("GET", "/me/homework"): AUTH,
+    ("GET", "/events"): AUTH,
+    ("POST", "/events"): ADMIN,
+    ("PUT", "/events/{sheet_id}"): ADMIN,
+    ("DELETE", "/events/{sheet_id}"): ADMIN,
+    ("PUT", "/events/items/{item_id}/me"): AUTH,
+    ("DELETE", "/events/items/{item_id}/me"): AUTH,
+    ("GET", "/me/timesheet"): TEACHER,
+    ("POST", "/me/timesheet"): TEACHER,
+    ("PUT", "/me/timesheet/{entry_id}"): TEACHER,
+    ("DELETE", "/me/timesheet/{entry_id}"): TEACHER,
+    ("GET", "/timesheets"): PRINCIPAL,
+    ("PUT", "/timesheets/{teacher_id}/access"): PRINCIPAL,
+    ("PUT", "/timesheets/{teacher_id}/{month}"): PRINCIPAL,
+    ("DELETE", "/timesheets/{teacher_id}/{month}"): PRINCIPAL,
+    ("PUT", "/me/homework/{newsletter_id}/{student_id}"): AUTH,
+    ("PUT", "/me/payments/{charge_id}/notice"): AUTH,
+    ("DELETE", "/me/payments/{charge_id}/notice"): AUTH,
+    ("GET", "/me/receipts.pdf"): AUTH,
+    ("POST", "/tuition/notices/{notice_id}/confirm"): PRINCIPAL,
+    ("POST", "/tuition/notices/{notice_id}/reject"): PRINCIPAL,
+    ("GET", "/admin/reports"): ADMIN,
+    ("GET", "/admin/follow-up-settings"): ADMIN,
+    ("PUT", "/admin/follow-up-settings"): PRINCIPAL,
     ("GET", "/school-info"): ALL,
     ("PUT", "/school-info"): PRINCIPAL,
     ("GET", "/admin/insights"): ADMIN,
@@ -96,13 +129,13 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/me/payments"): AUTH,
     ("GET", "/tuition/settings"): PRINCIPAL,
     ("PUT", "/tuition/settings"): PRINCIPAL,
-    ("GET", "/tuition/families"): TUITION,
-    ("PUT", "/tuition/families/{family_id}/plan"): TUITION,
-    ("GET", "/tuition/report"): TUITION,
-    ("GET", "/tuition/report.pdf"): TUITION,
+    ("GET", "/tuition/families"): PRINCIPAL,
+    ("PUT", "/tuition/families/{family_id}/plan"): PRINCIPAL,
+    ("GET", "/tuition/report"): PRINCIPAL,
+    ("GET", "/tuition/report.pdf"): PRINCIPAL,
     ("PATCH", "/tuition/charges/{charge_id}"): PRINCIPAL,
-    ("POST", "/tuition/charges/{charge_id}/payments"): TUITION,
-    ("DELETE", "/tuition/payments/{payment_id}"): TUITION,
+    ("POST", "/tuition/charges/{charge_id}/payments"): PRINCIPAL,
+    ("DELETE", "/tuition/payments/{payment_id}"): PRINCIPAL,
     ("GET", "/progress/classes/{class_id}"): CAN_TEACH,
     ("POST", "/progress/classes/{class_id}/skills"): CAN_TEACH,
     ("DELETE", "/progress/skills/{skill_id}"): CAN_TEACH,

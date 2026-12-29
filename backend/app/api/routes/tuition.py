@@ -1,20 +1,23 @@
-"""Tuition. The Principal and the Treasurer see and record payments; only the Principal sets fees or
-changes what a family owes. Each family sees its own."""
+"""Tuition. The Principal sets the fees and records payments; each family sees its own."""
 
 import asyncio
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response, status
+from sqlalchemy import select
 
-from app.api.deps import CurrentUser, PrincipalUser, SessionDep, TuitionUser, actor
+from app.api.deps import CurrentUser, PrincipalUser, SessionDep, actor
 from app.core import clock
+from app.core.errors import not_found
 from app.core.school_year import Span, month_of, quarter_of
+from app.models import school_info_t
 from app.schemas.communication import CreatedOut
 from app.schemas.tuition import (
     AmountIn,
     BilledFamiliesOut,
     MyPaymentsOut,
+    NoticeIn,
     PaymentIn,
     PlanIn,
     TuitionReportOut,
@@ -24,6 +27,7 @@ from app.schemas.tuition import (
 from app.services.engine import tuition as engine
 from app.services.engine.tx import engine_tx
 from app.services.queries import tuition
+from app.services.receipt_pdf import render_receipt_pdf
 from app.services.tuition_pdf import render_tuition_pdf
 
 router = APIRouter(tags=["tuition"])
@@ -44,6 +48,60 @@ async def my_payments(user: CurrentUser, session: SessionDep) -> MyPaymentsOut:
     return MyPaymentsOut.model_validate({"instructions": s["instructions"] if s else "", "charges": charges})
 
 
+@router.put("/me/payments/{charge_id}/notice", status_code=status.HTTP_204_NO_CONTENT)
+async def say_paid(charge_id: int, body: NoticeIn, user: CurrentUser) -> None:
+    """Tells the Principal a payment was sent. Reminders wait while it's being checked."""
+    async with engine_tx() as tx:
+        await engine.notify_paid(tx, actor(user), charge_id, body.model_dump())
+
+
+@router.delete("/me/payments/{charge_id}/notice", status_code=status.HTTP_204_NO_CONTENT)
+async def withdraw_paid(charge_id: int, user: CurrentUser) -> None:
+    async with engine_tx() as tx:
+        await engine.withdraw_notice(tx, actor(user), charge_id)
+
+
+@router.get("/me/receipts.pdf")
+async def my_receipt(
+    user: CurrentUser,
+    session: SessionDep,
+    payment_id: int | None = None,
+    year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
+) -> Response:
+    """A receipt for one payment, or for everything paid in a calendar year (default: this one)."""
+    year = year or clock.school_today().year
+    paid = await tuition.family_payments(session, user.id)
+    mine = [p for p in paid if (p["id"] == payment_id if payment_id else p["paid_on"].year == year)]
+    if not mine:
+        raise not_found("Payment")
+    info = (await session.execute(select(school_info_t))).mappings().first()
+    title = "Payment receipt" if payment_id else f"Payments in {year}"
+    school = [info[k] for k in ("address", "contact") if info[k]] if info else []
+    name = f"{user.first_name} {user.last_name}"
+    today = clock.school_today()
+    await session.commit()
+    pdf = await asyncio.to_thread(render_receipt_pdf, title, name, user.email, mine, school, today)
+    filename = f"receipt-{payment_id}.pdf" if payment_id else f"payments-{year}.pdf"
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+@router.post("/tuition/notices/{notice_id}/confirm", status_code=status.HTTP_201_CREATED)
+async def confirm_notice(notice_id: int, user: PrincipalUser) -> CreatedOut:
+    """The money arrived: records the payment as the parent described it."""
+    async with engine_tx() as tx:
+        return CreatedOut(id=await engine.confirm_notice(tx, actor(user), notice_id))
+
+
+@router.post("/tuition/notices/{notice_id}/reject", status_code=status.HTTP_204_NO_CONTENT)
+async def reject_notice(notice_id: int, user: PrincipalUser) -> None:
+    async with engine_tx() as tx:
+        await engine.reject_notice(tx, actor(user), notice_id)
+
+
 @router.get("/tuition/settings")
 async def get_tuition_settings(user: PrincipalUser, session: SessionDep) -> TuitionSettingsOut | None:
     s = await tuition.settings(session)
@@ -58,19 +116,19 @@ async def save_tuition_settings(body: TuitionSettingsIn, user: PrincipalUser) ->
 
 
 @router.get("/tuition/families")
-async def list_billed_families(user: TuitionUser, session: SessionDep) -> BilledFamiliesOut:
+async def list_billed_families(user: PrincipalUser, session: SessionDep) -> BilledFamiliesOut:
     return BilledFamiliesOut.model_validate(await tuition.families(session))
 
 
 @router.put("/tuition/families/{family_id}/plan", status_code=status.HTTP_204_NO_CONTENT)
-async def set_family_plan(family_id: int, body: PlanIn, user: TuitionUser) -> None:
+async def set_family_plan(family_id: int, body: PlanIn, user: PrincipalUser) -> None:
     async with engine_tx() as tx:
         await engine.set_plan(tx, actor(user), family_id, body.plan)
 
 
 @router.get("/tuition/report")
 async def tuition_report(
-    user: TuitionUser, session: SessionDep, by: By = "month", day: Containing = None
+    user: PrincipalUser, session: SessionDep, by: By = "month", day: Containing = None
 ) -> TuitionReportOut:
     """Who paid and who hasn't, for one month or quarter."""
     span = _span(by, day)
@@ -81,7 +139,7 @@ async def tuition_report(
 
 @router.get("/tuition/report.pdf")
 async def tuition_report_pdf(
-    user: TuitionUser, session: SessionDep, by: By = "month", day: Containing = None
+    user: PrincipalUser, session: SessionDep, by: By = "month", day: Containing = None
 ) -> Response:
     span = _span(by, day)
     report = await tuition.report(session, span.start, span.end)
@@ -105,12 +163,12 @@ async def change_amount(charge_id: int, body: AmountIn, user: PrincipalUser) -> 
 
 
 @router.post("/tuition/charges/{charge_id}/payments", status_code=status.HTTP_201_CREATED)
-async def record_payment(charge_id: int, body: PaymentIn, user: TuitionUser) -> CreatedOut:
+async def record_payment(charge_id: int, body: PaymentIn, user: PrincipalUser) -> CreatedOut:
     async with engine_tx() as tx:
         return CreatedOut(id=await engine.record_payment(tx, actor(user), charge_id, body.model_dump()))
 
 
 @router.delete("/tuition/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_payment(payment_id: int, user: TuitionUser) -> None:
+async def remove_payment(payment_id: int, user: PrincipalUser) -> None:
     async with engine_tx() as tx:
         await engine.remove_payment(tx, actor(user), payment_id)

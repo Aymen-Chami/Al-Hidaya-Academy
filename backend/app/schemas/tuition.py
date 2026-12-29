@@ -61,6 +61,19 @@ class PaymentIn(Schema):
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
 
 
+class NoticeIn(Schema):
+    """A parent says they sent this."""
+
+    amount_cents: Annotated[int, Field(gt=0, le=10_000_000)]
+    method: PaymentMethod
+    sent_on: date
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+
+
+class NoticeOut(NoticeIn):
+    id: int
+
+
 class PaymentOut(Schema):
     id: int
     amount_cents: int
@@ -83,6 +96,7 @@ class ChargeOut(Schema):
     balance_cents: int
     status: Literal["paid", "partial", "due", "overdue", "waived"]
     payments: list[PaymentOut]
+    notice: NoticeOut | None  # sent, says the parent; not confirmed yet
 
 
 class FamilyContact(Schema):

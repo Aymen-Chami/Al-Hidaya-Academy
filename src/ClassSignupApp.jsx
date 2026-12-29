@@ -4,14 +4,19 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   BookOpen,
   CalendarCheck,
+  CalendarDays,
   CalendarRange,
+  CalendarX,
+  ChartColumn,
   ChevronDown,
   CircleHelp,
+  Clock,
   ClipboardCheck,
   CreditCard,
   FileUp,
   Globe,
   GraduationCap,
+  HandHeart,
   House,
   LayoutGrid,
   LogIn,
@@ -31,13 +36,16 @@ import { ADMIN_ROLES, ROLE_LABELS, isAdmin, isPrincipal, isTeacher, useAuth } fr
 import { EmptyState, LoadingState, Toast } from "./components/ui";
 import { cx } from "./lib/cx";
 import { useHashRoute, useResource } from "./lib/hooks";
+import AbsencesView from "./views/AbsencesView";
 import AnnouncementsView from "./views/AnnouncementsView";
 import AnswersView from "./views/AnswersView";
 import ApprovalsView from "./views/ApprovalsView";
 import AskView from "./views/AskView";
 import AttendanceView from "./views/AttendanceView";
 import AuthView from "./views/AuthView";
+import CalendarView from "./views/CalendarView";
 import ChildrenView from "./views/ChildrenView";
+import EventsView from "./views/EventsView";
 import FamilyNewsletterView from "./views/FamilyNewsletterView";
 import FamilyProgressView from "./views/FamilyProgressView";
 import FrontPageView from "./views/FrontPageView";
@@ -45,14 +53,17 @@ import HomeView from "./views/HomeView";
 import ImportView from "./views/ImportView";
 import ManageView from "./views/ManageView";
 import MessagesView from "./views/MessagesView";
+import MyHoursView from "./views/MyHoursView";
 import MyPaymentsView from "./views/MyPaymentsView";
 import NewsletterView from "./views/NewsletterView";
 import PaymentsView from "./views/PaymentsView";
 import PeopleView from "./views/PeopleView";
 import ProgressView from "./views/ProgressView";
+import ReportsView from "./views/ReportsView";
 import ScheduleView from "./views/ScheduleView";
 import SignupSheetView from "./views/SignupSheetView";
 import TeacherView from "./views/TeacherView";
+import TimesheetsView from "./views/TimesheetsView";
 
 // auth: needs a session; roles: limited to these roles; guest: only when logged out.
 const ROUTES = {
@@ -71,12 +82,18 @@ const ROUTES = {
   people: { view: PeopleView, roles: ADMIN_ROLES },
   progress: { view: ProgressView, roles: ["teacher", ...ADMIN_ROLES] },
   newsletter: { view: NewsletterView, roles: ["teacher", ...ADMIN_ROLES] },
-  payments: { view: PaymentsView, roles: ["principal", "treasurer"] },
+  payments: { view: PaymentsView, roles: ["principal"] },
   import: { view: ImportView, roles: ["principal"] },
   "front-page": { view: FrontPageView, roles: ["principal"] },
   answers: { view: AnswersView, roles: ["principal"] },
   messages: { view: MessagesView, auth: true },
   announcements: { view: AnnouncementsView, auth: true },
+  calendar: { view: CalendarView },
+  events: { view: EventsView, auth: true },
+  "my-hours": { view: MyHoursView, roles: ["teacher"] },
+  "teacher-hours": { view: TimesheetsView, roles: ["principal"] },
+  absences: { view: AbsencesView, auth: true },
+  reports: { view: ReportsView, roles: ADMIN_ROLES },
   // A parent's own pages (staff can be parents too; they reach these from the account menu).
   "my-progress": { view: FamilyProgressView, auth: true },
   "my-payments": { view: MyPaymentsView, auth: true },
@@ -192,49 +209,51 @@ function menuFor(user, badges) {
   const attendance = page("attendance", "Attendance", CalendarCheck);
   const progress = page("progress", "Progress", TrendingUp);
   const announcements = page("announcements", "Announcements", Megaphone);
+  const calendar = page("calendar", "Calendar", CalendarDays);
+  const events = page("events", "Event sign-up", HandHeart);
   const newsletter = page("newsletter", "Newsletter", Newspaper, badges.newsletters);
-  const payments = { label: "Payments", icon: CreditCard, pages: [page("payments", "Payments", CreditCard)] };
+  const payments = { label: "Payments", icon: CreditCard, pages: [page("payments", "Payments", CreditCard, badges.payment_notices)] };
   const messagesOnly = { label: "Messages", icon: MessageCircle, pages: [messages] };
 
   if (isAdmin(user)) {
     return [
       home,
-      { label: "Students", icon: Users, pages: [attendance, progress] },
+      { label: "Students", icon: Users, pages: [attendance, progress, page("reports", "Reports", ChartColumn)] },
       { label: "Classes", icon: LayoutGrid, pages: [page("manage", "All classes", LayoutGrid), page("approvals", "Approvals", ClipboardCheck, badges.approvals), schedule] },
       isPrincipal(user) && payments,
       {
         label: "Communication",
         short: "Messages",
         icon: MessageCircle,
-        pages: [messages, announcements, newsletter, isPrincipal(user) && page("answers", "Answers", CircleHelp)].filter(Boolean),
+        pages: [messages, announcements, newsletter, calendar, events, isPrincipal(user) && page("answers", "Answers", CircleHelp)].filter(Boolean),
       },
-      { label: "School", icon: Globe, sidebarOnly: true, pages: schoolPages(user) },
+      { label: "School", icon: Globe, sidebarOnly: true, pages: schoolPages(user, badges) },
     ].filter(Boolean);
   }
   if (isTeacher(user)) {
     return [
       home,
       { label: "Attendance", icon: CalendarCheck, pages: [attendance] },
-      { label: "Classes", icon: GraduationCap, pages: [page("teacher", "My classes", GraduationCap), progress, schedule] },
+      { label: "Classes", icon: GraduationCap, pages: [page("teacher", "My classes", GraduationCap), progress, schedule, badges.has_timesheet && page("my-hours", "My hours", Clock)].filter(Boolean) },
       messagesOnly,
-      { label: "School news", icon: Newspaper, pages: [newsletter, announcements] },
+      { label: "School news", icon: Newspaper, pages: [newsletter, announcements, calendar, events] },
     ];
   }
-  if (user.role === "treasurer") return [home, payments, messagesOnly, { label: "School news", icon: Megaphone, pages: [announcements, schedule] }];
-  const [children, myProgress, sheet, myPayments, myNewsletter] = familyPages(badges);
+  const [children, myProgress, absences, sheet, myPayments, myNewsletter] = familyPages(badges);
   return [
     home,
-    { label: "My children", icon: Users, pages: [children, myProgress, sheet] },
+    { label: "My children", icon: Users, pages: [children, myProgress, absences, sheet] },
     { label: "Payments", icon: CreditCard, pages: [myPayments] },
     messagesOnly,
-    { label: "School news", icon: Megaphone, pages: [announcements, myNewsletter, schedule] },
+    { label: "School news", icon: Megaphone, pages: [announcements, myNewsletter, calendar, events, schedule] },
   ];
 }
 
 // Opened now and then: in the sidebar on computers, and in the account menu.
-const schoolPages = (user) =>
+const schoolPages = (user, badges) =>
   [
     page("people", "People and accounts", Users),
+    isPrincipal(user) && page("teacher-hours", "Teacher hours", Clock, badges.timesheets),
     isPrincipal(user) && page("import", "Import from Excel", FileUp),
     isPrincipal(user) && page("front-page", "Front page", Globe),
   ].filter(Boolean);
@@ -242,6 +261,7 @@ const schoolPages = (user) =>
 const familyPages = (badges) => [
   page("children", "My children", Users),
   page("my-progress", "Child profile", TrendingUp),
+  page("absences", "Report an absence", CalendarX),
   page("signup-sheet", "Sign-up sheet", BookOpen),
   page("my-payments", "Payments", CreditCard, badges.payments),
   page("my-newsletter", "Newsletter", Newspaper),
@@ -294,6 +314,7 @@ function Header({ user, route, navigate, badges, onLogout }) {
         ) : (
           <nav className="nav__links" aria-label="Main">
             {link(page("schedule", "Schedule", CalendarRange))}
+            {link(page("calendar", "Calendar", CalendarDays))}
             {user === null && (
               <>
                 {link(page("login", "Log in", LogIn))}
@@ -390,10 +411,10 @@ function AccountMenu({ user, badges, navigate, onLogout }) {
   };
   // Things staff open now and then, and their family pages: staff can have children here too.
   const links = [
-    ...(isAdmin(user) ? schoolPages(user) : []),
+    ...(isAdmin(user) ? schoolPages(user, badges) : []),
     ...(user.role === "family"
       ? []
-      : familyPages(badges).map((p) => (["children", "signup-sheet"].includes(p.route) ? p : { ...p, label: p.route === "my-progress" ? "My children's profiles" : `My children's ${p.label.toLowerCase()}` }))),
+      : familyPages(badges).map((p) => (["children", "signup-sheet", "absences"].includes(p.route) ? p : { ...p, label: p.route === "my-progress" ? "My children's profiles" : `My children's ${p.label.toLowerCase()}` }))),
   ];
 
   return (
