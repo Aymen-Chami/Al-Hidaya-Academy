@@ -111,12 +111,20 @@ without a refresh.
 ### Menu and Home
 
 - Everyone starts on **Home**, which lists what needs attention and links to it (`src/views/HomeView.jsx`).
-- The menu has up to five sections per role (`menuFor` in `src/ClassSignupApp.jsx`). A section's pages are in
-  a second row. On phones the sections are a bar at the bottom of the screen.
-- **People and accounts** and **Import from Excel** are in the account menu. Parents have an **Ask a question** button.
+- The menu has up to five sections per role (`menuFor` in `src/ClassSignupApp.jsx`). From 1240px wide it is a
+  sidebar listing every page; on tablets, a row with the section's pages under it; on phones, a bar at the bottom.
+- The Principal's and Management's Home has charts (`src/components/Insights.jsx`): attendance on the last 10
+  days taken, students per class and, for the Principal, tuition paid and owed by the month it's due.
+- **People and accounts**, **Import from Excel** and **Front page** are in the sidebar and the account menu. Parents have an **Ask a question** button.
 - Staff screens use denser spacing (`.app--compact` in `src/screens.css`). Long lists use `DataTable`.
-- Blue (from the logo) is for buttons, links and selection. Red is for warnings, deleting and waiting items.
+- Navy is for the sidebar and banners, gold for stars and achievements. Blue (from the logo) is for buttons, links and selection. Red is for warnings, deleting and waiting items.
   The colors are tokens in `src/index.css`.
+
+### Front page and child profile
+
+- Visitors see a welcome banner, how to register, and the classes. The Principal can add class times, an address
+  and a contact under **Front page**; empty ones aren't shown. **Everyone can read them**, so no private details.
+- Parents open **Child profile** by tapping a child's name: classes, latest attendance, stars, skills, comments.
 
 ### Attendance
 
@@ -404,7 +412,7 @@ There are no WebSockets: at this scale, polling is simpler and has no reconnect 
 
 ## 8. Data model
 
-Twenty-nine tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
+Thirty tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
 with a named CHECK constraint (easier to migrate than native Postgres enums).
 
 | Table | Columns |
@@ -636,7 +644,7 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
-91 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
+93 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
 enrolments with status, and waitlist positions computed with a window function.
 
 ### Who may call what
@@ -664,6 +672,9 @@ enrolments with status, and waitlist positions computed with a window function.
 | `POST/PATCH /admin/users`, `revoke-sessions`, `DELETE /admin/students/{id}`, `GET /admin/audit` | – | – | – | – | – | ✓ |
 | `GET/PUT /safety/students/{id}` | – | own | own | own + children they teach (read) | ✓ | ✓ |
 | `GET /safety/classes/{id}` | – | – | – | own | ✓ | ✓ |
+| `GET /school-info` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PUT /school-info` | – | – | – | – | – | ✓ |
+| `GET /admin/insights` | – | – | – | – | ✓ (no tuition) | ✓ |
 | `GET /announcements` | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST/PUT/DELETE /announcements*`, `GET /announcements/audiences` | – | – | – | own classes, own posts | ✓ | ✓ |
 | `/admin/unlinked-students`, `/admin/students/{id}/link` | – | – | – | – | ✓ | ✓ |

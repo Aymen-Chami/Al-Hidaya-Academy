@@ -2,8 +2,6 @@
 // access lives here — everything comes in through props.
 import { cloneElement, isValidElement, useId } from "react";
 import {
-  BookOpen,
-  CalendarDays,
   CalendarRange,
   ChevronDown,
   ChevronUp,
@@ -13,13 +11,11 @@ import {
   Crown,
   Eye,
   EyeOff,
-  GraduationCap,
   Hourglass,
   Inbox,
   LoaderCircle,
   RotateCw,
   Search,
-  Star,
   Sun,
   Sunrise,
   Sunset,
@@ -100,31 +96,6 @@ export function PeriodCard({ period, index, title, summary, badges, empty, colla
         </div>
       </section>
     </>
-  );
-}
-
-// Abstract, non-figurative hero decoration: floating colored tiles with icons.
-export function HeroArt() {
-  return (
-    <div className="hero-art" aria-hidden="true">
-      <span className="hero-art__disc" />
-      <span className="hero-art__ring" />
-      <span className="hero-art__tile hero-art__tile--pink">
-        <GraduationCap size={46} strokeWidth={1.8} />
-      </span>
-      <span className="hero-art__tile hero-art__tile--orange">
-        <BookOpen size={34} strokeWidth={1.9} />
-      </span>
-      <span className="hero-art__tile hero-art__tile--blue">
-        <CalendarDays size={30} strokeWidth={1.9} />
-      </span>
-      <span className="hero-art__tile hero-art__tile--indigo">
-        <Star size={22} strokeWidth={2} />
-      </span>
-      <span className="hero-art__dot hero-art__dot--1" />
-      <span className="hero-art__dot hero-art__dot--2" />
-      <span className="hero-art__dot hero-art__dot--3" />
-    </div>
   );
 }
 

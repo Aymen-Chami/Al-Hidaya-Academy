@@ -125,6 +125,49 @@ class AudienceCountsOut(Schema):
     classes: list[AudienceClassOut]
 
 
+Lines = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class SchoolInfoIn(Schema):
+    """Shown to every visitor on the front page."""
+
+    class_times: Lines = ""
+    address: Lines = ""
+    contact: Lines = ""
+
+
+class SchoolInfoOut(SchoolInfoIn):
+    pass
+
+
+class DayAttendanceOut(Schema):
+    day: date
+    on_time: int
+    tardy: int
+    absent: int
+
+
+class ClassSizeOut(Schema):
+    id: int
+    name: str
+    period: Period
+    teacher: str | None
+    students: int
+    capacity: int
+
+
+class MonthTuitionOut(Schema):
+    month: date
+    billed_cents: int
+    paid_cents: int
+
+
+class InsightsOut(Schema):
+    attendance: list[DayAttendanceOut]
+    classes: list[ClassSizeOut]
+    tuition: list[MonthTuitionOut] | None  # the Principal only
+
+
 class ImportStudent(Schema):
     first_name: Name
     last_name: Name

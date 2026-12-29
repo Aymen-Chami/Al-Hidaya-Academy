@@ -4,11 +4,13 @@ import asyncio
 
 from fastapi import APIRouter, Request, status
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.api.deps import AdminUser, CanTeachUser, CurrentUser, PrincipalUser, SessionDep, actor
+from app.core import clock
 from app.core.errors import bad_request, not_found
-from app.models import students_t
-from app.models.enums import ADMIN_ROLES
+from app.models import school_info_t, students_t
+from app.models.enums import ADMIN_ROLES, Role
 from app.schemas.communication import CreatedOut
 from app.schemas.school import (
     AnnouncementEditIn,
@@ -19,17 +21,20 @@ from app.schemas.school import (
     ImportIn,
     ImportPreviewOut,
     ImportResultOut,
+    InsightsOut,
     LinkIn,
     RemovalDecisionIn,
     RemovalRequestOut,
     SafetyIn,
     SafetyOut,
+    SchoolInfoIn,
+    SchoolInfoOut,
     UnlinkedOut,
 )
 from app.services.attendance_xlsx import MAX_BYTES, read_workbook
 from app.services.engine import announcements, imports, people
 from app.services.engine.tx import engine_tx
-from app.services.queries import school
+from app.services.queries import insights, school
 
 router = APIRouter(tags=["school"])
 
@@ -122,6 +127,35 @@ async def edit_announcement(announcement_id: int, body: AnnouncementEditIn, user
 async def remove_announcement(announcement_id: int, user: CanTeachUser) -> None:
     async with engine_tx() as tx:
         await announcements.remove(tx, actor(user), announcement_id)
+
+
+# ---------------------------------------------------------------- front page and charts
+
+
+@router.get("/school-info")
+async def get_school_info(session: SessionDep) -> SchoolInfoOut:
+    row = (await session.execute(select(school_info_t))).mappings().first()
+    return SchoolInfoOut.model_validate(dict(row)) if row else SchoolInfoOut()
+
+
+@router.put("/school-info", status_code=status.HTTP_204_NO_CONTENT)
+async def save_school_info(body: SchoolInfoIn, user: PrincipalUser) -> None:
+    async with engine_tx() as tx:
+        values = {**body.model_dump(), "updated_at": clock.utcnow()}
+        stmt = pg_insert(school_info_t).values(id=1, **values)
+        await tx.session.execute(stmt.on_conflict_do_update(index_elements=["id"], set_=values))
+        tx.audit(actor(user), "school_info.saved", "school_info", 1)
+
+
+@router.get("/admin/insights")
+async def get_insights(user: AdminUser, session: SessionDep) -> InsightsOut:
+    """Totals for the charts on Home. Tuition is included for the Principal only."""
+    principal = user.role == Role.PRINCIPAL
+    return InsightsOut(
+        attendance=await insights.attendance_by_day(session),
+        classes=await insights.class_sizes(session),
+        tuition=await insights.tuition_by_month(session) if principal else None,
+    )
 
 
 # ---------------------------------------------------------------- Excel import

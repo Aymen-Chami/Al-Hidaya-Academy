@@ -4,10 +4,11 @@ import { useCallback, useState } from "react";
 import { Download, Star, Undo2 } from "lucide-react";
 import { progressApi } from "../api/endpoints";
 import { useAction, useResource } from "../lib/hooks";
-import { LEVELS, STAR_REASONS, formatDate, fullName, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
+import { LEVELS, STARS_PER_POINT, STAR_REASONS, formatDate, fullName, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
+import { cx } from "../lib/cx";
 import { ActionButton, ErrorState, Field, LoadingState } from "./ui";
 
-export default function StudentReport({ studentId, notify, version = 0, onUndo }) {
+export default function StudentReport({ studentId, notify, version = 0, onUndo, title }) {
   const today = toDay(new Date());
   const ranges = [schoolYear(today), ...schoolQuarters(today)];
   const [index, setIndex] = useState(0);
@@ -22,7 +23,7 @@ export default function StudentReport({ studentId, notify, version = 0, onUndo }
   return (
     <section className="panel report" aria-label="Student report">
       <div className="report__bar">
-        <h2 className="panel__title">{report.data ? fullName(report.data.student) : "Report"}</h2>
+        <h2 className="panel__title">{title ?? (report.data ? fullName(report.data.student) : "Report")}</h2>
         <Field label="Dates" className="report__range">
           <select className="input input--sm" value={index} onChange={(e) => setIndex(Number(e.target.value))}>
             {ranges.map((r, i) => (
@@ -60,9 +61,15 @@ function ReportBody({ r, undo, busy }) {
   return (
     <>
       <dl className="facts">
-        <Fact label="Attendance" value={a.rate == null ? "–" : `${a.rate}%`} note={`${a.on_time} on time, ${a.tardy} tardy, ${a.absent} absent`} />
+        <Fact label="Attendance" value={a.rate == null ? "–" : `${a.rate}%`} note={`${a.on_time} on time, ${a.tardy} tardy, ${a.absent} absent`} progress={a.rate} />
         <Fact label="Stars" value={r.stars_in_range} note={`${p.stars} in total`} />
-        <Fact label="Points left" value={p.points_left} note={`${p.points_earned} earned, ${p.points_used} used`} />
+        <Fact
+          label="Points left"
+          value={p.points_left}
+          note={`${p.points_earned} earned, ${p.points_used} used. ${plural(STARS_PER_POINT - (p.stars % STARS_PER_POINT), "more star")} for the next one.`}
+          progress={(100 * (p.stars % STARS_PER_POINT)) / STARS_PER_POINT}
+          gold
+        />
       </dl>
 
       <h3 className="report__heading">Progress</h3>
@@ -73,7 +80,7 @@ function ReportBody({ r, undo, busy }) {
           {r.skills.map((s) => {
             const now = s.history.at(-1);
             return (
-              <li key={`${s.class_name}-${s.name}`} className="rows__item">
+              <li key={`${s.class_name}-${s.name}`} className="rows__item skill-row">
                 <div className="rows__main">
                   <p className="rows__title">{s.name}</p>
                   <p className="muted">
@@ -82,7 +89,7 @@ function ReportBody({ r, undo, busy }) {
                   </p>
                   {now.note && <p>{now.note}</p>}
                 </div>
-                <LevelMeter level={now.level} />
+                <LevelMeter level={now.level} wide />
               </li>
             );
           })}
@@ -138,19 +145,24 @@ function ReportBody({ r, undo, busy }) {
   );
 }
 
-function Fact({ label, value, note }) {
+function Fact({ label, value, note, progress, gold }) {
   return (
     <div className="facts__item">
       <dt>{label}</dt>
       <dd className="facts__value">{value}</dd>
+      {progress != null && (
+        <dd className={cx("bar", gold && "bar--gold")} aria-hidden="true">
+          <i style={{ width: `${progress}%` }} />
+        </dd>
+      )}
       <dd className="muted">{note}</dd>
     </div>
   );
 }
 
-export function LevelMeter({ level }) {
+export function LevelMeter({ level, wide }) {
   return (
-    <span className="level">
+    <span className={cx("level", wide && "level--wide", level === 4 && "level--top")}>
       <span className="level__bar" aria-hidden="true">
         {[1, 2, 3, 4].map((n) => (
           <i key={n} className={n <= level ? "is-on" : undefined} />

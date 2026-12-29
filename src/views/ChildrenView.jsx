@@ -26,7 +26,7 @@ export default function ChildrenView({ notify, navigate }) {
         eyebrow="Family"
         icon={Users}
         title="My children"
-        description="Tap a line to see more."
+        description="Tap a name for the child's profile, or a line to see more."
       />
 
       {students.length === 0 ? (
@@ -97,7 +97,9 @@ function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
         ) : (
           <>
             <h2 className="child-card__name">
-              {s.first_name} {s.last_name}
+              <button type="button" className="name-link" onClick={() => navigate(`my-progress?child=${s.id}`)}>
+                {s.first_name} {s.last_name}
+              </button>
             </h2>
             <div className="child-card__tools">
               <button type="button" className="icon-btn" onClick={() => setEditing(true)} aria-label={`Rename ${s.first_name}`}>

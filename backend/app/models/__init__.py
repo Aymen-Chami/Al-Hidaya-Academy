@@ -7,6 +7,7 @@ from app.models.communication import (
     Newsletter,
     ReminderSent,
     SchoolAnswer,
+    SchoolInfo,
     ThreadMessage,
     ThreadRead,
 )
@@ -32,6 +33,7 @@ attendance_t = AttendanceRecord.__table__
 archives_t = YearArchive.__table__
 safety_t = StudentSafety.__table__
 announcements_t = Announcement.__table__
+school_info_t = SchoolInfo.__table__
 tuition_settings_t = TuitionSettings.__table__
 family_plans_t = FamilyPlan.__table__
 charges_t = TuitionCharge.__table__
@@ -66,6 +68,7 @@ __all__ = [
     "ReminderSent",
     "SchoolAnswer",
     "SchoolClass",
+    "SchoolInfo",
     "SkillEntry",
     "StarAward",
     "Student",
@@ -98,6 +101,7 @@ __all__ = [
     "redemptions_t",
     "reminders_sent_t",
     "safety_t",
+    "school_info_t",
     "sessions_t",
     "skill_entries_t",
     "skills_t",

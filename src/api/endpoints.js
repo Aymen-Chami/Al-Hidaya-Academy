@@ -172,3 +172,12 @@ export const importApi = {
   preview: (file) => uploadFile("/admin/import/preview", file),
   run: (tables) => post("/admin/import", { tables }),
 };
+
+// What visitors see on the front page. Anyone can read it; the Principal saves it.
+export const schoolInfoApi = {
+  get: () => request("/school-info"),
+  save: (fields) => put("/school-info", fields),
+};
+
+// Totals for the charts on the staff Home page.
+export const insightsApi = { get: () => request("/admin/insights") };

@@ -51,7 +51,15 @@
   --color-indigo-strong: #3f5292;
   --color-indigo-soft: var(--color-accent-soft);
 
-  /* --- Decoration only (period colors and hero art) ------------------------ */
+  /* --- Navy for the sidebar and banners; gold for stars and achievements ----- */
+  --color-navy: #1a2445;
+  --color-navy-2: #26335f;
+  --color-gold-fill: #d9ae3c;
+  --color-gold-line: #c79a24;
+  --color-gold-soft: #f8efd6;
+  --sidebar-width: 256px;
+
+  /* --- Decoration only (period colors) ------------------------ */
   --color-pink: #f2557d;
   --color-pink-strong: #d6335f;
   --color-pink-soft: #ffe4eb;
@@ -73,7 +81,7 @@
   --color-danger-soft: #fde7e9;
   --color-danger-line: #f4c3c8;
 
-  --color-gold: #d39b1e;
+  --color-gold: #c08f17;
   --color-silver: #8e959c;
   --color-bronze: #b07a3e;
 

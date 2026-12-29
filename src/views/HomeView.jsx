@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { BookOpen, CalendarCheck, ChevronRight, CircleCheck, ClipboardCheck, CreditCard, HeartPulse, House, Megaphone, MessageCircle, Newspaper, Star, UserPlus, Users } from "lucide-react";
 import { announcementsApi, attendanceApi, childrenAdminApi, familyApi, messagesApi, progressApi, safetyApi, tuitionApi } from "../api/endpoints";
 import { isAdmin, isPrincipal, isTeacher, useAuth } from "../auth/context";
+import Insights from "../components/Insights";
 import { AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
 import { cx } from "../lib/cx";
 import { useResource } from "../lib/hooks";
@@ -122,8 +123,9 @@ function AdminHome({ user, navigate, alerts }) {
     <div className="home-grid">
       <Tasks tasks={tasks} ready={ready} navigate={navigate} />
       <SundayAttendance classes={classes} day={day} navigate={navigate} />
+      <Insights />
       <LatestAnnouncement navigate={navigate} />
-      <section className="panel home-grid__wide" aria-labelledby="shortcuts-title">
+      <section className="panel" aria-labelledby="shortcuts-title">
         <h2 id="shortcuts-title" className="panel__title">
           Shortcuts
         </h2>
@@ -346,7 +348,12 @@ function ChildLine({ student: s, latest, navigate }) {
   return (
     <li className="rows__item rows__item--wrap">
       <div className="rows__main">
-        <p className="rows__title">{s.first_name}</p>
+        <p className="rows__title">
+          <button type="button" className="name-link" onClick={() => navigate(`my-progress?child=${s.id}`)}>
+            {s.first_name}
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </p>
         <p className="home-line">
           {latest ? (
             <>

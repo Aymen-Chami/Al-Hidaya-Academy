@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   CreditCard,
   FileUp,
+  Globe,
   GraduationCap,
   House,
   LayoutGrid,
@@ -39,6 +40,7 @@ import AuthView from "./views/AuthView";
 import ChildrenView from "./views/ChildrenView";
 import FamilyNewsletterView from "./views/FamilyNewsletterView";
 import FamilyProgressView from "./views/FamilyProgressView";
+import FrontPageView from "./views/FrontPageView";
 import HomeView from "./views/HomeView";
 import ImportView from "./views/ImportView";
 import ManageView from "./views/ManageView";
@@ -71,6 +73,7 @@ const ROUTES = {
   newsletter: { view: NewsletterView, roles: ["teacher", ...ADMIN_ROLES] },
   payments: { view: PaymentsView, roles: ["principal", "treasurer"] },
   import: { view: ImportView, roles: ["principal"] },
+  "front-page": { view: FrontPageView, roles: ["principal"] },
   answers: { view: AnswersView, roles: ["principal"] },
   messages: { view: MessagesView, auth: true },
   announcements: { view: AnnouncementsView, auth: true },
@@ -205,6 +208,7 @@ function menuFor(user, badges) {
         icon: MessageCircle,
         pages: [messages, announcements, newsletter, isPrincipal(user) && page("answers", "Answers", CircleHelp)].filter(Boolean),
       },
+      { label: "School", icon: Globe, sidebarOnly: true, pages: schoolPages(user) },
     ].filter(Boolean);
   }
   if (isTeacher(user)) {
@@ -227,21 +231,52 @@ function menuFor(user, badges) {
   ];
 }
 
+// Opened now and then: in the sidebar on computers, and in the account menu.
+const schoolPages = (user) =>
+  [
+    page("people", "People and accounts", Users),
+    isPrincipal(user) && page("import", "Import from Excel", FileUp),
+    isPrincipal(user) && page("front-page", "Front page", Globe),
+  ].filter(Boolean);
+
 const familyPages = (badges) => [
   page("children", "My children", Users),
-  page("my-progress", "Progress", TrendingUp),
+  page("my-progress", "Child profile", TrendingUp),
   page("signup-sheet", "Sign-up sheet", BookOpen),
   page("my-payments", "Payments", CreditCard, badges.payments),
   page("my-newsletter", "Newsletter", Newspaper),
 ];
 
-// Logged in, the sections sit under the logo, or in a bar at the bottom of the screen on phones.
+// Logged in, the menu is a sidebar on computers, a row under the logo on tablets, and a bar at the
+// bottom of the screen on phones. CSS shows one of them (see "Sidebar" in screens.css).
 function Header({ user, route, navigate, badges, onLogout }) {
   const menu = user ? menuFor(user, badges) : [];
   const section = menu.find((s) => s.pages.some((p) => p.route === route));
+  const rowMenu = menu.filter((s) => !s.sidebarOnly);
   const link = (item) => <NavLink key={item.route} item={item} current={route === item.route} onClick={() => navigate(item.route)} />;
   return (
     <>
+      {user && (
+        <aside className="sidebar">
+          <button type="button" className="sidebar__brand" onClick={() => navigate("home")} title="Home">
+            <img src={crestLogo} alt="Al Hidayah Academy" width="776" height="294" />
+          </button>
+          <nav aria-label="Main">
+            {menu.map((s) =>
+              s.pages.length === 1 ? (
+                link({ ...s.pages[0], label: s.label })
+              ) : (
+                <div key={s.label} className="sidebar__group" role="group" aria-label={s.label}>
+                  <p className="sidebar__heading" aria-hidden="true">
+                    {s.label}
+                  </p>
+                  {s.pages.map(link)}
+                </div>
+              )
+            )}
+          </nav>
+        </aside>
+      )}
       <header className="nav">
         <button type="button" className="brand" onClick={() => navigate(user ? "home" : "")} title="Home">
           <img className="brand__logo" src={crestLogo} alt="Al Hidayah Academy" width="776" height="294" />
@@ -273,7 +308,7 @@ function Header({ user, route, navigate, badges, onLogout }) {
       </header>
       {user && (
         <nav className="section-nav" aria-label="Main">
-          {menu.map((s) => (
+          {rowMenu.map((s) => (
             <NavLink
               key={s.label}
               item={{ ...s, badge: s.pages.reduce((n, p) => n + (p.badge ?? 0), 0) }}
@@ -283,7 +318,7 @@ function Header({ user, route, navigate, badges, onLogout }) {
           ))}
         </nav>
       )}
-      {section?.pages.length > 1 && (
+      {section?.pages.length > 1 && !section.sidebarOnly && (
         <nav className="sub-nav" aria-label={section.label}>
           {section.pages.map(link)}
         </nav>
@@ -355,12 +390,11 @@ function AccountMenu({ user, badges, navigate, onLogout }) {
   };
   // Things staff open now and then, and their family pages: staff can have children here too.
   const links = [
-    isAdmin(user) && page("people", "People and accounts", Users),
-    isPrincipal(user) && page("import", "Import from Excel", FileUp),
+    ...(isAdmin(user) ? schoolPages(user) : []),
     ...(user.role === "family"
       ? []
-      : familyPages(badges).map((p) => (["children", "signup-sheet"].includes(p.route) ? p : { ...p, label: `My children's ${p.label.toLowerCase()}` }))),
-  ].filter(Boolean);
+      : familyPages(badges).map((p) => (["children", "signup-sheet"].includes(p.route) ? p : { ...p, label: p.route === "my-progress" ? "My children's profiles" : `My children's ${p.label.toLowerCase()}` }))),
+  ];
 
   return (
     <div className="account" ref={rootRef}>

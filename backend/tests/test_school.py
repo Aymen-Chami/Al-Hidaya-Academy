@@ -305,6 +305,37 @@ async def test_announcements_are_corrected_or_removed_by_their_author_or_staff(a
     assert await titles(app, teacher) == []
 
 
+# ---------------------------------------------------------------- front page and charts
+
+
+async def test_visitors_see_the_front_page_details_the_principal_saved(app):
+    principal = await f.create_user(Role.PRINCIPAL)
+    empty = {"class_times": "", "address": "", "contact": ""}
+    async with f.make_client(app) as visitor, await f.login(app, principal) as boss:
+        assert (await visitor.get(f"{V1}/school-info")).json() == empty
+        for times in ("Sundays 10 to 1", "Sundays 11 to 2"):
+            assert (await boss.put(f"{V1}/school-info", json={**empty, "class_times": times})).status_code == 204
+            assert (await visitor.get(f"{V1}/school-info")).json() == {**empty, "class_times": times}
+
+
+async def test_chart_numbers(app):
+    teacher, cls, _, kid = await taught_child()
+    fam2, kid2 = await f.create_child()
+    await f.sign_up(fam2, kid2, cls)
+    for day, first, second in (("2026-09-20", "on_time", "absent"), ("2026-09-13", "tardy", "other")):
+        await mark(app, teacher, cls, kid, day, first)
+        await mark(app, teacher, cls, kid2, day, second)
+    for role, sees_tuition in ((Role.PRINCIPAL, True), (Role.MANAGEMENT, False)):
+        async with await f.login(app, await f.create_user(role)) as c:
+            got = (await c.get(f"{V1}/admin/insights")).json()
+        assert got["attendance"] == [
+            {"day": "2026-09-13", "on_time": 0, "tardy": 1, "absent": 0},
+            {"day": "2026-09-20", "on_time": 1, "tardy": 0, "absent": 1},
+        ]
+        assert [(c["id"], c["students"]) for c in got["classes"]] == [(cls, 2)]
+        assert got["tuition"] == ([] if sees_tuition else None)
+
+
 # ---------------------------------------------------------------- staff logins and the treasurer
 
 

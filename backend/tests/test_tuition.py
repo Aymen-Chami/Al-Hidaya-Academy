@@ -172,6 +172,15 @@ async def test_reminders_repeat_every_two_days_from_the_due_date_until_paid(app,
     assert [await reminders_on(at, 2026, 10, d) for d in (13, 15, 17)] == [0, 0, 0]
 
 
+async def test_the_chart_counts_each_charge_in_the_month_it_is_due(app, at):
+    principal, fam = await start(app)
+    (october,) = await charges_of(app, fam)
+    await pay(app, principal, october, 2000)
+    async with await f.login(app, principal) as c:
+        got = (await c.get(f"{V1}/admin/insights")).json()["tuition"]
+    assert got == [{"month": october["due_date"][:8] + "01", "billed_cents": 5000, "paid_cents": 2000}]
+
+
 async def test_overdue_families_are_counted_for_the_principal_and_treasurer(app, at):
     principal, fam = await start(app)
     treasurer = await f.create_user(Role.TREASURER)

@@ -30,7 +30,7 @@ from app.services.engine.invariants import check_invariants
 from app.services.notify.backends import get_backend
 
 TABLES = (
-    "announcements, student_safety, assistant_questions, school_answers, reminders_sent, newsletters, "
+    "school_info, announcements, student_safety, assistant_questions, school_answers, reminders_sent, newsletters, "
     "thread_reads, thread_messages, "
     "message_threads, point_redemptions, star_awards, teacher_comments, skill_entries, class_skills, payments, "
     "tuition_charges, family_plans, tuition_settings, "
