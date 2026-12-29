@@ -138,10 +138,12 @@ function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
 
       {s.removal_requested_at && (
         <div className="notice">
+          <span>
           You asked to remove {s.first_name} on {formatDate(s.removal_requested_at)}. The Principal will decide, because {s.first_name} has school records.{" "}
           <button type="button" className="btn btn--link" disabled={busy === `keep-${s.id}`} onClick={() => run(`keep-${s.id}`, () => familyApi.cancelRemoval(s.id), { success: "Request cancelled.", after: reload })}>
             Cancel the request
           </button>
+          </span>
         </div>
       )}
 

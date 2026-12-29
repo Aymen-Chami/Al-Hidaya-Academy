@@ -271,10 +271,12 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
       {safety && <ClassSafety list={safetyList} />}
       {safetyList.error && !safetyList.data && !safety && (
         <p className="notice notice--danger" role="alert">
+          <span>
           Allergies couldn't be loaded, so none are shown below.{" "}
           <button type="button" className="btn btn--link" onClick={safetyList.reload}>
             Try again
           </button>
+          </span>
         </p>
       )}
       <div className="attendance-toolbar attendance-toolbar--class">
