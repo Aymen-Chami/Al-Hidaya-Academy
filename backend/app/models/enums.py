@@ -45,6 +45,17 @@ class EnrollmentSource(StrEnum):
     WAITLIST = "waitlist"
 
 
+class AttendanceStatus(StrEnum):
+    ON_TIME = "on_time"
+    TARDY = "tardy"
+    ABSENT = "absent"
+    OTHER = "other"  # e.g. no class that day; staff-only
+
+
+# What families are shown.
+FAMILY_ATTENDANCE_STATUSES = (AttendanceStatus.ON_TIME, AttendanceStatus.TARDY, AttendanceStatus.ABSENT)
+
+
 class CodePurpose(StrEnum):
     SIGNUP = "signup"
     PASSWORD_RESET = "password_reset"  # noqa: S105 — not a secret

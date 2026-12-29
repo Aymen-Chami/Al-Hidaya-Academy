@@ -1,0 +1,116 @@
+"""Attendance as staff/teachers see it (per class) and as families see it (their children only)."""
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import attendance_t, classes_t, enrollments_t, students_t, users_t
+from app.models.enums import ACTIVE_STATUSES, FAMILY_ATTENDANCE_STATUSES
+from app.services.queries.common import seat_counts, teacher_ref
+
+
+async def attendance_classes(session: AsyncSession, *, teacher_id: int | None) -> list[dict]:
+    """Every class, or only those taught by `teacher_id`."""
+    seats = seat_counts()
+    stmt = (
+        select(
+            classes_t.c.id,
+            classes_t.c.name,
+            classes_t.c.period,
+            classes_t.c.teacher_id,
+            users_t.c.first_name,
+            users_t.c.last_name,
+            users_t.c.display_name,
+            func.coalesce(seats.c.n, 0).label("student_count"),
+        )
+        .select_from(
+            classes_t.outerjoin(users_t, users_t.c.id == classes_t.c.teacher_id).outerjoin(
+                seats, seats.c.class_id == classes_t.c.id
+            )
+        )
+        .order_by(classes_t.c.period, classes_t.c.sort_order, classes_t.c.id)
+    )
+    if teacher_id is not None:
+        stmt = stmt.where(classes_t.c.teacher_id == teacher_id)
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "period": r.period,
+            "teacher": teacher_ref(r.teacher_id, r.first_name, r.last_name, r.display_name),
+            "student_count": r.student_count,
+        }
+        for r in await session.execute(stmt)
+    ]
+
+
+async def attendance_sheet(session: AsyncSession, class_id: int, *, teacher_id: int | None) -> dict | None:
+    """A class's current students and all their marks; None if missing or not this teacher's."""
+    stmt = select(classes_t.c.id, classes_t.c.name, classes_t.c.period).where(classes_t.c.id == class_id)
+    if teacher_id is not None:
+        stmt = stmt.where(classes_t.c.teacher_id == teacher_id)
+    cls = (await session.execute(stmt)).mappings().first()
+    if cls is None:
+        return None
+    students = (
+        (
+            await session.execute(
+                select(
+                    students_t.c.id.label("student_id"),
+                    students_t.c.first_name,
+                    students_t.c.last_name,
+                    enrollments_t.c.status.label("enrollment_status"),
+                )
+                .join(enrollments_t, enrollments_t.c.student_id == students_t.c.id)
+                .where(enrollments_t.c.class_id == class_id, enrollments_t.c.status.in_(ACTIVE_STATUSES))
+                .order_by(students_t.c.last_name, students_t.c.first_name, students_t.c.id)
+            )
+        )
+        .mappings()
+        .all()
+    )
+    records = (
+        (
+            await session.execute(
+                select(attendance_t.c.student_id, attendance_t.c.day, attendance_t.c.status)
+                .where(
+                    attendance_t.c.class_id == class_id,
+                    attendance_t.c.student_id.in_([s["student_id"] for s in students]),
+                )
+                .order_by(attendance_t.c.day)
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return {**cls, "students": [dict(s) for s in students], "records": [dict(r) for r in records]}
+
+
+async def family_attendance(session: AsyncSession, family_id: int) -> list[dict]:
+    """Each of this family's children with marks, newest day first. "Other" is staff-only."""
+    rows = (
+        (
+            await session.execute(
+                select(
+                    attendance_t.c.student_id,
+                    attendance_t.c.day,
+                    attendance_t.c.status,
+                    classes_t.c.name.label("class_name"),
+                    classes_t.c.period,
+                )
+                .join(students_t, students_t.c.id == attendance_t.c.student_id)
+                .join(classes_t, classes_t.c.id == attendance_t.c.class_id)
+                .where(
+                    students_t.c.family_id == family_id,
+                    attendance_t.c.status.in_(FAMILY_ATTENDANCE_STATUSES),
+                )
+                .order_by(attendance_t.c.student_id, attendance_t.c.day.desc(), classes_t.c.period)
+            )
+        )
+        .mappings()
+        .all()
+    )
+    out: dict[int, dict] = {}
+    for r in rows:
+        child = out.setdefault(r["student_id"], {"student_id": r["student_id"], "records": []})
+        child["records"].append({k: r[k] for k in ("day", "status", "class_name", "period")})
+    return list(out.values())

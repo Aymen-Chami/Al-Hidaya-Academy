@@ -29,7 +29,10 @@ from app.db.session import Database, set_db
 from app.services.engine.invariants import check_invariants
 from app.services.notify.backends import get_backend
 
-TABLES = "audit_events, outbox_emails, email_codes, sessions, waitlist_entries, enrollments, students, classes, users"
+TABLES = (
+    "year_archives, attendance_records, audit_events, outbox_emails, email_codes, sessions, waitlist_entries, "
+    "enrollments, students, classes, users"
+)
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

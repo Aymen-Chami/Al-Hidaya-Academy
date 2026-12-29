@@ -6,7 +6,7 @@ from sqlalchemy import delete, func, insert, select, update
 
 from app.core import clock
 from app.core.errors import DomainError, not_found
-from app.models import classes_t, enrollments_t, sessions_t, students_t, users_t, waitlist_t
+from app.models import attendance_t, classes_t, enrollments_t, sessions_t, students_t, users_t, waitlist_t
 from app.models.enums import ACTIVE_STATUSES, CAN_TEACH_ROLES, Role
 from app.services.engine import queries as q
 from app.services.engine.promotion import promote
@@ -53,7 +53,7 @@ async def update_student(
 
 
 async def delete_student(tx: EngineTx, actor: Actor, student_id: int, *, as_staff: bool) -> None:
-    """Removes a child with all their enrollments and waitlist entries; freed seats are refilled."""
+    """Removes a child with all their enrollments, waitlist entries and attendance; freed seats are refilled."""
     await q.require_student(tx, student_id, actor=None if as_staff else actor)
     freed = (
         (
@@ -68,6 +68,7 @@ async def delete_student(tx: EngineTx, actor: Actor, student_id: int, *, as_staf
     )
     await tx.session.execute(delete(enrollments_t).where(enrollments_t.c.student_id == student_id))
     await tx.session.execute(delete(waitlist_t).where(waitlist_t.c.student_id == student_id))
+    await tx.session.execute(delete(attendance_t).where(attendance_t.c.student_id == student_id))
     await tx.session.execute(delete(students_t).where(students_t.c.id == student_id))
     await promote(tx, freed)
     tx.audit(actor, "student.deleted", "student", student_id, freed_class_ids=list(freed))

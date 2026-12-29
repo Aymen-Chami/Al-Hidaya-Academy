@@ -28,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { cx } from "../lib/cx";
-import { STATUS, priorityText } from "../lib/domain";
+import { ATTENDANCE, STATUS, priorityText } from "../lib/domain";
 import PeriodArt from "./PeriodArt";
 
 const PERIOD_ICONS = { 1: Sunrise, 2: Sun, 3: Sunset, year: CalendarRange };
@@ -345,6 +345,16 @@ export function StatusPill({ status, short }) {
   );
 }
 
+export function AttendancePill({ status, count }) {
+  const meta = ATTENDANCE[status];
+  return (
+    <span className={cx("status-pill", `status-pill--${meta.tone}`)}>
+      {count != null && `${count} `}
+      {meta.label}
+    </span>
+  );
+}
+
 export function PublishBadge({ published }) {
   return published ? (
     <span className="status-pill status-pill--success">
@@ -396,7 +406,7 @@ export function CrownBadge({ priority, onClick, busy }) {
 }
 
 // Inline "are you sure?" — focus starts on Cancel so a stray Enter can't destroy anything.
-export function ConfirmStrip({ title, body, confirmLabel = "Delete", onConfirm, onCancel, busy }) {
+export function ConfirmStrip({ title, body, confirmLabel = "Delete", cancelLabel = "Cancel", onConfirm, onCancel, busy }) {
   const titleId = useId();
   return (
     <div className="confirm-strip" role="alertdialog" aria-labelledby={titleId} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
@@ -411,7 +421,7 @@ export function ConfirmStrip({ title, body, confirmLabel = "Delete", onConfirm, 
       </div>
       <div className="confirm-strip__actions">
         <button type="button" className="btn btn--ghost btn--sm" onClick={onCancel} autoFocus>
-          Cancel
+          {cancelLabel}
         </button>
         <ActionButton className="btn btn--danger btn--sm" onClick={onConfirm} busy={busy}>
           {confirmLabel}

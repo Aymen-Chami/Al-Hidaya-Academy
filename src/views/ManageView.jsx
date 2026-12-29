@@ -39,6 +39,7 @@ import {
 import { useAction, useDebounced, useResource } from "../lib/hooks";
 import { PERIODS, fullName, periodLabel, plural, priorityText, splitName } from "../lib/domain";
 import { cx } from "../lib/cx";
+import NewYearPanel from "../components/NewYearPanel";
 
 const CAN_TEACH = ["teacher", "management", "principal"];
 const fetchUsers = () => adminApi.users();
@@ -226,6 +227,8 @@ export default function ManageView({ notify }) {
           );
         })}
       </div>
+
+      {principal && <NewYearPanel run={run} busy={busy} onReset={reload} />}
     </div>
   );
 }
@@ -368,7 +371,7 @@ function AdminClassCard({ cls: c, canUp, canDown, busy, run, reload, principal, 
             heldBy || c.waitlist_count
               ? `This also removes ${[heldBy && plural(heldBy, "enrolled student"), c.waitlist_count && `${c.waitlist_count} on the waitlist`].filter(Boolean).join(" and ")}, and their families are emailed. `
               : ""
-          }This can't be undone.`}
+          }Its attendance is erased too. This can't be undone.`}
           confirmLabel="Delete class"
           busy={busy === `delete-${c.id}`}
           onCancel={() => setConfirmDelete(false)}

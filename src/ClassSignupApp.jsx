@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   BookOpen,
+  CalendarCheck,
   CalendarRange,
   ChevronDown,
   ClipboardCheck,
@@ -22,6 +23,7 @@ import { EmptyState, LoadingState, Toast } from "./components/ui";
 import { cx } from "./lib/cx";
 import { useHashRoute, useResource } from "./lib/hooks";
 import ApprovalsView from "./views/ApprovalsView";
+import AttendanceView from "./views/AttendanceView";
 import AuthView from "./views/AuthView";
 import ChildrenView from "./views/ChildrenView";
 import ManageView from "./views/ManageView";
@@ -39,6 +41,7 @@ const ROUTES = {
   reset: { guest: true },
   children: { view: ChildrenView, auth: true },
   teacher: { view: TeacherView, roles: ["teacher"] },
+  attendance: { view: AttendanceView, roles: ["teacher", ...ADMIN_ROLES] },
   manage: { view: ManageView, roles: ADMIN_ROLES },
   approvals: { view: ApprovalsView, roles: ADMIN_ROLES },
   people: { view: PeopleView, roles: ADMIN_ROLES },
@@ -134,6 +137,7 @@ function navItems(user, pendingCount) {
     return [
       { route: "manage", label: "Classes", icon: LayoutGrid },
       { route: "approvals", label: "Approvals", icon: ClipboardCheck, badge: pendingCount },
+      { route: "attendance", label: "Attendance", icon: CalendarCheck },
       { route: "people", label: "People", icon: Users },
       { route: "schedule", label: "Schedule", icon: CalendarRange, menu: true },
     ];
@@ -141,6 +145,7 @@ function navItems(user, pendingCount) {
   if (isTeacher(user)) {
     return [
       { route: "teacher", label: "My classes", icon: GraduationCap },
+      { route: "attendance", label: "Attendance", icon: CalendarCheck },
       { route: "schedule", label: "Schedule", icon: CalendarRange, menu: true },
     ];
   }

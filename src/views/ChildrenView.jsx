@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { ArrowRight, BookOpen, Check, Hourglass, Pencil, Trash2, Users, X } from "lucide-react";
 import { familyApi } from "../api/endpoints";
-import { ActionButton, ConfirmStrip, CrownBadge, EmptyState, ErrorState, LoadingState, PageHeader, PeriodMedallion, StatusPill } from "../components/ui";
+import { ActionButton, ConfirmStrip, CrownBadge, AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, PeriodMedallion, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { formatDate, nextPriority, periodLabel } from "../lib/domain";
+import { ATTENDANCE, formatDate, formatDay, nextPriority, periodLabel } from "../lib/domain";
 import AddChildForm from "../components/AddChildForm";
 
 export default function ChildrenView({ notify, navigate }) {
   const overview = useResource(familyApi.overview);
+  const attendance = useResource(familyApi.attendance, { interval: 30000 });
   const { run, busy } = useAction(notify);
 
   if (overview.loading) return <LoadingState label="Loading your children…" />;
@@ -39,7 +40,7 @@ export default function ChildrenView({ notify, navigate }) {
       ) : (
         <div className="child-grid">
           {students.map((s) => (
-            <ChildCard key={s.id} student={s} run={run} busy={busy} reload={overview.reload} navigate={navigate} />
+            <ChildCard key={s.id} student={s} attendance={attendance.data?.find((a) => a.student_id === s.id)?.records ?? []} run={run} busy={busy} reload={overview.reload} navigate={navigate} />
           ))}
         </div>
       )}
@@ -57,7 +58,7 @@ export default function ChildrenView({ notify, navigate }) {
   );
 }
 
-function ChildCard({ student: s, run, busy, reload, navigate }) {
+function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
   const [editing, setEditing] = useState(false);
   const [first, setFirst] = useState(s.first_name);
   const [last, setLast] = useState(s.last_name);
@@ -117,7 +118,7 @@ function ChildCard({ student: s, run, busy, reload, navigate }) {
       {confirming && (
         <ConfirmStrip
           title={`Remove ${s.first_name} ${s.last_name}?`}
-          body={hasClasses ? "This also cancels their class requests and waitlist places. This can't be undone." : "This can't be undone."}
+          body={hasClasses ? "This also cancels their class requests and waitlist places and erases their attendance. This can't be undone." : "This can't be undone."}
           confirmLabel="Remove child"
           busy={busy === `remove-${s.id}`}
           onCancel={() => setConfirming(false)}
@@ -190,6 +191,38 @@ function ChildCard({ student: s, run, busy, reload, navigate }) {
           ))}
         </ul>
       )}
+      {attendance.length > 0 && <ChildAttendance records={attendance} />}
     </article>
+  );
+}
+
+// Read-only: how many of each, then the latest days (all of them on request).
+function ChildAttendance({ records }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? records : records.slice(0, 5);
+  return (
+    <section className="child-attendance" aria-label="Attendance">
+      <header className="child-attendance__head">
+        <h3 className="child-attendance__title">Attendance</h3>
+        {Object.keys(ATTENDANCE).map((status) => {
+          const count = records.filter((r) => r.status === status).length;
+          return count > 0 && <AttendancePill key={status} status={status} count={count} />;
+        })}
+      </header>
+      <ul className="child-attendance__list">
+        {shown.map((r) => (
+          <li key={`${r.day}-${r.period}-${r.class_name}`}>
+            <span className="child-attendance__day">{formatDay(r.day)}</span>
+            <span className="child-attendance__class">{r.class_name}</span>
+            <AttendancePill status={r.status} />
+          </li>
+        ))}
+      </ul>
+      {records.length > 5 && (
+        <button type="button" className="btn btn--link" onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${records.length}`}
+        </button>
+      )}
+    </section>
   );
 }

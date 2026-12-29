@@ -54,10 +54,10 @@ screen rather than just more buttons.
 
 | Role | Can do |
 |---|---|
-| **Family** | Add and edit their own children. Sign children up, drop them, join waitlists, rank waitlist choices. See the public schedule. |
-| **Teacher** | Claim one unclaimed published class per period, and drop that claim unless staff assigned it. See their own rosters. |
-| **Management** | Create, edit, publish, reorder and delete classes. Assign teachers. Add and remove children from classes. Read everything, including the approval queue. **Cannot approve.** |
-| **Principal** | Everything Management can, plus: approve and reject enrolments, create staff accounts, change roles, deactivate accounts, delete children, read the audit log. |
+| **Family** | Add and edit their own children. Sign children up, drop them, join waitlists, rank waitlist choices. See their own children's attendance. See the public schedule. |
+| **Teacher** | Claim one unclaimed published class per period, and drop that claim unless staff assigned it. See their own rosters. Take attendance for the classes they teach. |
+| **Management** | Create, edit, publish, reorder and delete classes. Assign teachers. Add and remove children from classes. Take attendance for any class. Read everything, including the approval queue. **Cannot approve.** |
+| **Principal** | Everything Management can, plus: approve and reject enrolments, create staff accounts, change roles, deactivate accounts, delete children, read the audit log, download the enrollment PDF, reset for a new school year. |
 
 **Anyone can register children.** Teachers and staff are often parents too, so every account —
 whatever its role — has the family screens. Role only adds powers.
@@ -106,6 +106,15 @@ without a refresh.
   can change it.
 - Teachers see children's names and statuses, never family contact details.
 
+### Attendance
+
+- Teachers see the classes they teach; Management and the Principal see every class.
+- **One day** marks a class for one date. **Full sheet** is a students × dates grid.
+- Marks are On time, Tardy, Absent or Other. Every change saves immediately.
+- Parents see their own children's On time, Tardy and Absent marks under **My children**, read-only.
+  Other (for example, no class that day) is shown to staff only.
+- Any child holding a seat (Pending or Approved) can be marked. Future dates are refused.
+
 ### Management
 
 - **Classes** — create, edit, publish/unpublish, reorder, delete. Assign or remove a teacher.
@@ -124,6 +133,11 @@ Everything above, plus:
 - **People** — create staff accounts (they receive an invite email), change roles, deactivate
   accounts, force-sign-out a user, delete a child.
 - **Audit log** — who did what, when.
+- **Start a new school year** (bottom of Classes) — after a Yes/No confirmation, saves the enrollment
+  as a PDF, then clears every enrolment, waitlist entry and attendance mark. Children, family
+  accounts, classes and teacher assignments stay. No emails are sent. The PDF is stored in
+  `year_archives` in the same transaction, so nothing is cleared unless it was saved, and it can be
+  downloaded again later. It holds attendance totals per child, not the day-by-day marks.
 
 ## 4. The rules the system enforces
 
@@ -274,11 +288,11 @@ the session cookie is sent on every `/api` request without CORS, and the cookie 
 | `src/api/endpoints.js` | One function per endpoint, grouped by audience |
 | `src/auth/` | Session state from `GET /auth/me`, login/logout, role helpers |
 | `src/lib/hooks.js` | `useResource` (poll while visible), `useHashRoute` |
-| `src/views/` | One file per screen: `AuthView`, `SignupSheetView`, `ChildrenView`, `ScheduleView`, `TeacherView`, `ManageView`, `ApprovalsView`, `PeopleView` |
+| `src/views/` | One file per screen: `AuthView`, `SignupSheetView`, `ChildrenView`, `ScheduleView`, `TeacherView`, `AttendanceView`, `ManageView`, `ApprovalsView`, `PeopleView` |
 | `src/components/` | Shared UI: `ui.jsx`, `AddChildForm`, `PeriodArt` |
 
 **Routes** are hash-based: `#/` is the sign-up sheet, plus `#/children`, `#/schedule`,
-`#/teacher`, `#/manage`, `#/approvals`, `#/people` and `#/login`. `homeRouteFor()` decides where
+`#/teacher`, `#/attendance`, `#/manage`, `#/approvals`, `#/people` and `#/login`. `homeRouteFor()` decides where
 each role lands after logging in — staff on Classes, teachers on My classes, everyone else on the
 sign-up sheet.
 
@@ -295,7 +309,7 @@ There are no WebSockets: at this scale, polling is simpler and has no reconnect 
 
 ## 8. Data model
 
-Nine tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
+Eleven tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
 with a named CHECK constraint (easier to migrate than native Postgres enums).
 
 | Table | Columns |
@@ -309,6 +323,8 @@ with a named CHECK constraint (easier to migrate than native Postgres enums).
 | `email_codes` | `id, email, purpose, code_mac, expires_at, attempts, verified_at, completion_token_hash, completion_expires_at, consumed_at, created_at` |
 | `outbox_emails` | `id, to_email, template, params, attempts, next_attempt_at, sent_at, last_error, created_at` |
 | `audit_events` | `id, actor_id, action, entity_type, entity_id, details, created_at` |
+| `attendance_records` | `id, student_id, class_id, day, status, marked_by, updated_at` (one per child, class and day) |
+| `year_archives` | `id, filename, pdf, student_count, enrollment_count, created_by, created_at` |
 
 Notes worth knowing:
 
@@ -513,11 +529,13 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | My children | `GET/POST /me/students` · `PATCH/DELETE /me/students/{id}` |
 | Family | `GET /me/overview` · `POST /enrollments` · `DELETE /enrollments/{id}` · `POST /waitlist` · `PATCH/DELETE /waitlist/{id}` |
 | Teacher | `GET /teacher/classes` · `POST/DELETE /teacher/classes/{id}/claim` |
+| Attendance | `GET /attendance/classes` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /me/attendance` |
+| School year | `GET /admin/enrollment.pdf` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` |
 | Admin classes | `GET/POST /admin/classes` · `GET/PATCH/DELETE /admin/classes/{id}` · `POST /admin/classes/{id}/move` · `PUT/DELETE /admin/classes/{id}/teacher` · `POST /admin/classes/{id}/enrollments` · `DELETE /admin/enrollments/{id}` · `DELETE /admin/waitlist/{id}` |
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
-39 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
+47 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
 enrolments with status, and waitlist positions computed with a window function.
 
 ### Who may call what
@@ -531,6 +549,9 @@ enrolments with status, and waitlist positions computed with a window function.
 | `GET /classes*` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `/me/students*`, `/me/overview`, `/enrollments*`, `/waitlist*` | – | own | own | own | own |
 | `GET /teacher/classes` | – | – | own | own | own |
+| `/attendance/classes*` | – | – | own | ✓ | ✓ |
+| `GET /me/attendance` | – | own | own | own | own |
+| `/admin/enrollment.pdf`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |
 | `/teacher/classes/{id}/claim` | – | – | ✓ | – | – |
 | `/admin/classes*`, `/admin/students` (read/create/update), `/admin/users` (read) | – | – | – | ✓ | ✓ |
 | `GET /admin/enrollments` (queue, read-only) | – | – | – | ✓ | ✓ |
@@ -550,6 +571,8 @@ enrolments with status, and waitlist positions computed with a window function.
 | `CLAIM_LOCKED` | 403 | Staff assigned this class; the teacher can't drop it |
 | `CAPACITY_BELOW_ENROLLED` | 409 | New capacity is below seats held |
 | `STUDENT_PERIOD_CONFLICT` / `TEACHER_PERIOD_CONFLICT` | 409 | A period change would double-book; `details` names who |
+| `NOT_IN_CLASS` | 409 | Attendance for a child who no longer holds a seat in the class |
+| `FUTURE_DATE` | 422 | Attendance for a date that hasn't come yet |
 | `LAST_PRINCIPAL` | 409 | Refusing to remove the last Principal |
 | `EMAIL_TAKEN` | 409 | Address already has an account |
 | `INVALID_TEACHER` / `INVALID_FAMILY` | 422 | Not a user who can hold that role |
@@ -710,8 +733,8 @@ Known and deliberate:
   only. Do a manual pass over the four roles before a release.
 - **Polling, not push.** Roughly one request per 7 s per open tab. Fine for hundreds of families;
   add ETags or a data-version counter before thousands.
-- **One term.** There is no school-year model, so the data is for the current term. Archiving
-  means taking a dump and clearing the tables.
+- **One year at a time.** The database holds the current year; the yearly reset keeps earlier years
+  only as PDFs.
 - **No CSV export** of the approval queue yet.
 - **Fonts load from Google's CDN** (`index.html`). If it's blocked, the site falls back to system
   fonts — it works, it just looks different. Self-hosting is a small job.

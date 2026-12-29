@@ -1,3 +1,4 @@
+from app.models.attendance import AttendanceRecord, YearArchive
 from app.models.auth import EmailCode, UserSession
 from app.models.enrollment import Enrollment, WaitlistEntry
 from app.models.outbox import AuditEvent, OutboxEmail
@@ -15,8 +16,11 @@ sessions_t = UserSession.__table__
 email_codes_t = EmailCode.__table__
 outbox_t = OutboxEmail.__table__
 audit_t = AuditEvent.__table__
+attendance_t = AttendanceRecord.__table__
+archives_t = YearArchive.__table__
 
 __all__ = [
+    "AttendanceRecord",
     "AuditEvent",
     "EmailCode",
     "Enrollment",
@@ -26,6 +30,9 @@ __all__ = [
     "User",
     "UserSession",
     "WaitlistEntry",
+    "YearArchive",
+    "archives_t",
+    "attendance_t",
     "audit_t",
     "classes_t",
     "email_codes_t",

@@ -10,6 +10,7 @@
      5. My children
      6. Approvals queue + people list
      7. Admin student picker
+     8. Attendance + new school year
    ========================================================================== */
 
 /* 1. Shared bits ------------------------------------------------------------- */
@@ -954,4 +955,267 @@
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-sm);
   color: var(--color-ink-subtle);
+}
+
+/* 8. Attendance + new school year -------------------------------------------- */
+.status-pill--danger {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger-line);
+  color: var(--color-danger);
+}
+
+.attendance-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.attendance-toolbar__class {
+  flex: 1 1 280px;
+  max-width: 460px;
+}
+
+.attendance-day__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.attendance-day__rest {
+  width: auto;
+  margin-left: auto;
+}
+
+.attendance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.attendance-row__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.attendance-marks {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.attendance-mark {
+  min-height: 42px;
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.attendance-mark:hover {
+  border-color: var(--color-ink-subtle);
+}
+
+.attendance-mark.is-on_time,
+.attendance-cell.is-on_time {
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.attendance-mark.is-tardy,
+.attendance-cell.is-tardy {
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.attendance-mark.is-absent,
+.attendance-cell.is-absent {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.attendance-mark.is-other,
+.attendance-cell.is-other {
+  background: var(--color-surface-3);
+  border-color: var(--color-ink-subtle);
+  color: var(--color-ink);
+}
+
+.attendance-hint {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.attendance-sheet {
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  box-shadow: var(--shadow-sm);
+}
+
+.attendance-sheet table {
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+}
+
+.attendance-sheet th,
+.attendance-sheet td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-line);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* The names stay put while the dates scroll, like the frozen column in the old workbook. */
+.attendance-sheet th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 130px;
+  max-width: 220px;
+  padding-left: var(--space-4);
+  background: var(--color-card);
+  border-right: 1px solid var(--color-line);
+  text-align: left;
+  white-space: normal;
+}
+
+.attendance-sheet__total {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
+}
+
+.attendance-cell {
+  width: 88px;
+  min-height: 38px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-line-strong);
+  border-radius: 8px;
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .attendance-marks {
+    flex: 1 1 100%;
+  }
+  .attendance-mark {
+    flex: 1;
+    padding: 0 var(--space-1);
+  }
+  .attendance-day__rest {
+    margin-left: 0;
+  }
+  .attendance-sheet th:first-child {
+    max-width: 130px;
+  }
+  .attendance-cell {
+    font-size: var(--text-base);
+    width: 96px;
+  }
+}
+
+.child-attendance {
+  padding-top: var(--space-4);
+  border-top: 1px dashed var(--color-line-strong);
+}
+
+.child-attendance__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.child-attendance__title {
+  margin-right: auto;
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.child-attendance__list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+}
+
+.child-attendance__day {
+  flex-shrink: 0;
+  color: var(--color-ink-muted);
+}
+
+.child-attendance__class {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.year-panel {
+  margin-top: var(--space-8);
+}
+
+.year-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.year-panel__archives {
+  margin-top: var(--space-5);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.year-panel__subtitle {
+  margin-bottom: var(--space-1);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.year-panel__archives a {
+  color: var(--color-indigo-strong);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.attendance-list,
+.child-attendance__list,
+.year-panel__archives ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Staff have four menu icons plus the account button: make them fit the narrowest phones. */
+@media (max-width: 430px) {
+  .nav__links {
+    gap: var(--space-1);
+  }
+  .nav .nav__link {
+    width: 40px;
+    min-width: 40px;
+    padding-inline: 0;
+  }
+  .nav .brand__logo {
+    max-width: 96px;
+    height: auto;
+  }
 }

@@ -38,6 +38,28 @@ export function splitName(value) {
   return [parts.slice(0, -1).join(" "), parts[parts.length - 1]];
 }
 
+// Attendance status → label + pill tone. "Other" is for staff only (e.g. no class that day).
+export const ATTENDANCE = {
+  on_time: { label: "On time", tone: "success" },
+  tardy: { label: "Tardy", tone: "warning" },
+  absent: { label: "Absent", tone: "danger" },
+  other: { label: "Other", tone: "neutral" },
+};
+
+const pad = (n) => String(n).padStart(2, "0");
+export const toDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+// Today if it's a Sunday, otherwise the Sunday before.
+export function lastSunday(now = new Date()) {
+  return toDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()));
+}
+
+// "2026-09-20" is a calendar day, not a moment: build it in local time so it never shifts.
+export function formatDay(day, options = { month: "short", day: "numeric", year: "numeric" }) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, options);
+}
+
 export function formatDate(iso) {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });

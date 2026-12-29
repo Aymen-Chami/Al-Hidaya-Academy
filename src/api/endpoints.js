@@ -31,6 +31,7 @@ export const familyApi = {
   updateStudent: (id, fields) => patch(`/me/students/${id}`, fields),
   removeStudent: (id) => del(`/me/students/${id}`),
   overview: () => request("/me/overview"),
+  attendance: () => request("/me/attendance"),
   enroll: (student_id, class_id) => post("/enrollments", { student_id, class_id }),
   drop: (enrollmentId) => del(`/enrollments/${enrollmentId}`),
   joinWaitlist: (student_id, class_id) => post("/waitlist", { student_id, class_id }),
@@ -42,6 +43,22 @@ export const teacherApi = {
   classes: () => request("/teacher/classes"),
   claim: (classId) => post(`/teacher/classes/${classId}/claim`),
   dropClaim: (classId) => del(`/teacher/classes/${classId}/claim`),
+};
+
+// Teachers get the classes they teach; Management and the Principal get every class.
+export const attendanceApi = {
+  classes: () => request("/attendance/classes"),
+  sheet: (classId) => request(`/attendance/classes/${classId}`),
+  // marks: [{ student_id, status }], status null = clear the mark. day: "YYYY-MM-DD".
+  save: (classId, day, marks) => put(`/attendance/classes/${classId}/days/${day}`, { marks }),
+};
+
+// Principal only: start a new school year.
+export const yearApi = {
+  archives: () => request("/admin/archives"),
+  reset: () => post("/admin/year-reset", { confirm: true }),
+  currentPdfUrl: "/api/v1/admin/enrollment.pdf",
+  archivePdfUrl: (id) => `/api/v1/admin/archives/${id}/pdf`,
 };
 
 // Management + Principal (some writes are Principal-only; the server enforces it).
