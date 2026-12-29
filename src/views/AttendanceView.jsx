@@ -1,14 +1,14 @@
-// Attendance for one class at a time. Teachers get the classes they teach; Management and the
+// Attendance: a list of classes with their progress for a date, then one class at a time. Teachers get the classes they teach; Management and the
 // Principal get all of them (the server decides). "One day" is quick marking, good on a phone;
 // "Full sheet" is the students × dates grid the school used to keep in Excel. Every change saves
 // straight away.
-import { useCallback, useState } from "react";
-import { CalendarCheck, CalendarX, Users } from "lucide-react";
+import { useCallback, useId, useState } from "react";
+import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Users } from "lucide-react";
 import { attendanceApi } from "../api/endpoints";
 import { isAdmin, useAuth } from "../auth/context";
-import { EmptyState, ErrorState, Field, LoadingState, PageHeader, Segmented, StatusPill } from "../components/ui";
+import { EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { ATTENDANCE, formatDay, fullName, lastSunday, periodLabel, toDay } from "../lib/domain";
+import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, periodLabel, plural, toDay } from "../lib/domain";
 import { cx } from "../lib/cx";
 
 const STATUSES = Object.keys(ATTENDANCE);
@@ -19,37 +19,131 @@ const VIEWS = [
 
 export default function AttendanceView({ notify }) {
   const { user } = useAuth();
-  const classes = useResource(attendanceApi.classes, { interval: 30000 });
-  const [picked, setPicked] = useState(null);
+  const [day, setDay] = useState(lastSunday);
+  const [open, setOpen] = useState(null); // the class being marked, or null for the list
+  const [period, setPeriod] = useState("all");
+  const [query, setQuery] = useState("");
+  const fetcher = useCallback(() => attendanceApi.classes(day), [day]);
+  const classes = useResource(fetcher, { interval: 15000 });
 
-  if (classes.loading) return <LoadingState label="Loading attendance…" />;
-  if (!classes.data) return <ErrorState error={classes.error} onRetry={classes.reload} />;
+  const dateField = (
+    <Field label="Date">
+      <input className="input" type="date" value={day} max={toDay(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} />
+    </Field>
+  );
 
-  const current = classes.data.find((c) => c.id === picked) ?? classes.data[0];
+  if (open) {
+    const back = () => {
+      setOpen(null);
+      classes.reload();
+      window.scrollTo({ top: 0 });
+    };
+    return <ClassAttendance cls={open} day={day} dateField={dateField} onBack={back} notify={notify} />;
+  }
+
   return (
     <div className="page">
       <PageHeader
         eyebrow="Attendance"
         icon={CalendarCheck}
         title="Attendance"
-        description="Pick a class and a date, then mark each student. Changes save right away, and parents see their own child's on time, tardy and absent marks."
+        description="Pick a date, then open a class to mark its students. Parents see their own child's on time, tardy and absent marks."
       />
-      {!current ? (
-        <EmptyState icon={CalendarX} title="No classes yet">
-          {isAdmin(user) ? "Add a class first, then take attendance here." : "Once you have a class, you can take its attendance here."}
-        </EmptyState>
-      ) : (
-        <ClassAttendance key={current.id} classes={classes.data} current={current} onPick={setPicked} notify={notify} />
-      )}
+      <ClassList
+        {...{ classes, day, dateField, period, setPeriod, query, setQuery }}
+        emptyText={isAdmin(user) ? "Add a class first, then take attendance here." : "Once you have a class, you can take its attendance here."}
+        onOpen={(c) => {
+          setOpen(c);
+          window.scrollTo({ top: 0 });
+        }}
+      />
     </div>
   );
 }
 
-function ClassAttendance({ classes, current, onPick, notify }) {
-  const fetcher = useCallback(() => attendanceApi.sheet(current.id), [current.id]);
+// Every class this person can mark, grouped by period, with how far along each one is.
+function ClassList({ classes, day, dateField, period, setPeriod, query, setQuery, emptyText, onOpen }) {
+  const searchId = useId();
+  const all = classes.data ?? [];
+  const q = query.trim().toLowerCase();
+  const found = all.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.teacher?.label ?? "").toLowerCase().includes(q));
+  const periods = PERIODS.filter((p) => all.some((c) => c.period === p));
+  const tab = periods.includes(period) ? period : "all";
+  const shown = tab === "all" ? found : found.filter((c) => c.period === tab);
+  const withStudents = all.filter((c) => c.student_count > 0);
+  const done = withStudents.filter((c) => c.marked_count >= c.student_count).length;
+
+  return (
+    <>
+      <div className="attendance-toolbar">
+        {dateField}
+        {all.length > 1 && <SearchField id={searchId} query={query} setQuery={setQuery} label="Find a class" placeholder="Class or teacher" />}
+      </div>
+      {periods.length > 1 && (
+        <div className="attendance-periods">
+          <Segmented
+            label="Period"
+            value={tab}
+            onChange={setPeriod}
+            options={[{ value: "all", label: "All classes" }, ...periods.map((p) => ({ value: p, label: p === "year" ? "Year-long" : periodLabel(p) }))]}
+          />
+        </div>
+      )}
+
+      {classes.loading ? (
+        <LoadingState label="Loading classes…" />
+      ) : !classes.data ? (
+        <ErrorState error={classes.error} onRetry={classes.reload} />
+      ) : all.length === 0 ? (
+        <EmptyState icon={CalendarX} title="No classes yet">
+          {emptyText}
+        </EmptyState>
+      ) : shown.length === 0 ? (
+        <EmptyState icon={CalendarX} title="No classes match">
+          Try another name or period.
+        </EmptyState>
+      ) : (
+        <>
+          <p className="attendance-hint">
+            {formatDay(day, { weekday: "long", month: "long", day: "numeric" })}: {done} of {plural(withStudents.length, "class", "es")} fully marked
+          </p>
+          {PERIODS.filter((p) => shown.some((c) => c.period === p)).map((p) => (
+            <section key={p} className="attendance-group" aria-label={periodLabel(p)}>
+              <h2 className="attendance-group__title">{periodLabel(p)}</h2>
+              <ul className="attendance-classes">
+                {shown
+                  .filter((c) => c.period === p)
+                  .map((c) => (
+                    <li key={c.id}>
+                      <button type="button" className="attendance-class" onClick={() => onOpen(c)}>
+                        <span className="attendance-class__text">
+                          <span className="attendance-class__name">{c.name}</span>
+                          <span className="attendance-class__teacher">{c.teacher?.label ?? "No teacher"}</span>
+                        </span>
+                        <Progress cls={c} />
+                        <ChevronRight size={18} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function Progress({ cls: { student_count: total, marked_count: marked } }) {
+  const [tone, text] =
+    total === 0 ? ["neutral", "No students"] : marked === 0 ? ["draft", "Not marked"] : marked < total ? ["warning", `${marked} of ${total}`] : ["success", "Done"];
+  return <span className={`status-pill status-pill--${tone}`}>{text}</span>;
+}
+
+function ClassAttendance({ cls, day, dateField, onBack, notify }) {
+  const fetcher = useCallback(() => attendanceApi.sheet(cls.id), [cls.id]);
   const sheet = useResource(fetcher, { interval: 15000 });
   const { run } = useAction(notify);
-  const [day, setDay] = useState(lastSunday);
   const [view, setView] = useState("day");
   // Marks being saved, shown at once: "studentId|day" → status or null.
   const [saving, setSaving] = useState({});
@@ -65,7 +159,7 @@ function ClassAttendance({ classes, current, onPick, notify }) {
     run(`${d}:${keys.join()}`, async () => {
       setSaving((s) => ({ ...s, ...Object.fromEntries(changes.map((c, i) => [keys[i], c.status])) }));
       try {
-        await attendanceApi.save(current.id, d, changes);
+        await attendanceApi.save(cls.id, d, changes);
       } finally {
         await sheet.reload();
         setSaving((s) => Object.fromEntries(Object.entries(s).filter(([k]) => !keys.includes(k))));
@@ -77,21 +171,16 @@ function ClassAttendance({ classes, current, onPick, notify }) {
   const props = { students, markOf, save, savingKeys: saving };
 
   return (
-    <>
+    <div className="page">
+      <div>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={onBack}>
+          <ChevronLeft size={16} aria-hidden="true" />
+          All classes
+        </button>
+      </div>
+      <PageHeader eyebrow={periodLabel(cls.period)} icon={CalendarCheck} title={cls.name} description={`${cls.teacher?.label ?? "No teacher"} · Changes save right away`} />
       <div className="attendance-toolbar">
-        <Field label="Class" className="attendance-toolbar__class">
-          <select className="input" value={current.id} onChange={(e) => onPick(Number(e.target.value))}>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {periodLabel(c.period)} · {c.name}
-                {c.teacher ? ` (${c.teacher.label})` : ""}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Date">
-          <input className="input" type="date" value={day} max={toDay(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} />
-        </Field>
+        {dateField}
         <Segmented label="View" options={VIEWS} value={view} onChange={setView} />
       </div>
 
@@ -108,7 +197,7 @@ function ClassAttendance({ classes, current, onPick, notify }) {
       ) : (
         <SheetView {...props} days={[...new Set([...sheet.data.records.map((r) => r.day), day])].sort()} />
       )}
-    </>
+    </div>
   );
 }
 

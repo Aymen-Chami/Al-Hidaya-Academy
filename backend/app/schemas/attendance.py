@@ -13,6 +13,7 @@ class AttendanceClassOut(Schema):
     period: Period
     teacher: TeacherRef | None
     student_count: int
+    marked_count: int  # students with a mark on the requested day
 
 
 class AttendanceStudentOut(Schema):

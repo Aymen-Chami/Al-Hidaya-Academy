@@ -109,6 +109,8 @@ without a refresh.
 ### Attendance
 
 - Teachers see the classes they teach; Management and the Principal see every class.
+- The class list groups classes by period, filters by period, class or teacher, and shows how many
+  students are marked for the chosen date.
 - **One day** marks a class for one date. **Full sheet** is a students × dates grid.
 - Marks are On time, Tardy, Absent or Other. Every change saves immediately.
 - Parents see their own children's On time, Tardy and Absent marks under **My children**, read-only.

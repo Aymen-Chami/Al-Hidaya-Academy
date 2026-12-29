@@ -1,6 +1,8 @@
 """Attendance as staff/teachers see it (per class) and as families see it (their children only)."""
 
-from sqlalchemy import func, select
+from datetime import date
+
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import attendance_t, classes_t, enrollments_t, students_t, users_t
@@ -8,9 +10,23 @@ from app.models.enums import ACTIVE_STATUSES, FAMILY_ATTENDANCE_STATUSES
 from app.services.queries.common import seat_counts, teacher_ref
 
 
-async def attendance_classes(session: AsyncSession, *, teacher_id: int | None) -> list[dict]:
-    """Every class, or only those taught by `teacher_id`."""
+async def attendance_classes(session: AsyncSession, *, teacher_id: int | None, day: date | None = None) -> list[dict]:
+    """Every class, or only those taught by `teacher_id`, with how many current students are marked on `day`."""
     seats = seat_counts()
+    marked = (
+        select(attendance_t.c.class_id, func.count().label("n"))
+        .join(
+            enrollments_t,
+            and_(
+                enrollments_t.c.class_id == attendance_t.c.class_id,
+                enrollments_t.c.student_id == attendance_t.c.student_id,
+                enrollments_t.c.status.in_(ACTIVE_STATUSES),
+            ),
+        )
+        .where(attendance_t.c.day == day)
+        .group_by(attendance_t.c.class_id)
+        .subquery("marked")
+    )
     stmt = (
         select(
             classes_t.c.id,
@@ -21,11 +37,12 @@ async def attendance_classes(session: AsyncSession, *, teacher_id: int | None) -
             users_t.c.last_name,
             users_t.c.display_name,
             func.coalesce(seats.c.n, 0).label("student_count"),
+            func.coalesce(marked.c.n, 0).label("marked_count"),
         )
         .select_from(
-            classes_t.outerjoin(users_t, users_t.c.id == classes_t.c.teacher_id).outerjoin(
-                seats, seats.c.class_id == classes_t.c.id
-            )
+            classes_t.outerjoin(users_t, users_t.c.id == classes_t.c.teacher_id)
+            .outerjoin(seats, seats.c.class_id == classes_t.c.id)
+            .outerjoin(marked, marked.c.class_id == classes_t.c.id)
         )
         .order_by(classes_t.c.period, classes_t.c.sort_order, classes_t.c.id)
     )
@@ -38,6 +55,7 @@ async def attendance_classes(session: AsyncSession, *, teacher_id: int | None) -
             "period": r.period,
             "teacher": teacher_ref(r.teacher_id, r.first_name, r.last_name, r.display_name),
             "student_count": r.student_count,
+            "marked_count": r.marked_count,
         }
         for r in await session.execute(stmt)
     ]

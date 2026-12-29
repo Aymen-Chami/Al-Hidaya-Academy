@@ -47,7 +47,7 @@ export const teacherApi = {
 
 // Teachers get the classes they teach; Management and the Principal get every class.
 export const attendanceApi = {
-  classes: () => request("/attendance/classes"),
+  classes: (day) => request("/attendance/classes", { query: { day } }),
   sheet: (classId) => request(`/attendance/classes/${classId}`),
   // marks: [{ student_id, status }], status null = clear the mark. day: "YYYY-MM-DD".
   save: (classId, day, marks) => put(`/attendance/classes/${classId}/days/${day}`, { marks }),

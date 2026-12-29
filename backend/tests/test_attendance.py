@@ -47,6 +47,26 @@ async def test_teacher_cannot_reach_another_teachers_class(app):
         assert (await c.put(f"{url}/days/{DAY}", json=marks(**{f"s{kid}": "absent"}))).status_code == 404
 
 
+async def test_class_list_counts_marks_for_the_chosen_day(app):
+    teacher, cls, _, kid = await setup_class()
+    fam2, kid2 = await f.create_child()
+    enrollment2 = await f.sign_up(fam2, kid2, cls)
+
+    async def counts(c, day):
+        (row,) = (await c.get(f"{V1}/attendance/classes", params={"day": day})).json()
+        return row["marked_count"], row["student_count"]
+
+    async with await f.login(app, teacher) as c:
+        await c.put(
+            f"{V1}/attendance/classes/{cls}/days/{DAY}", json=marks(**{f"s{kid}": "tardy", f"s{kid2}": "absent"})
+        )
+        assert await counts(c, DAY) == (2, 2)
+        assert await counts(c, "2026-09-27") == (0, 2)
+        async with await f.login(app, fam2) as family:
+            await family.delete(f"{V1}/enrollments/{enrollment2}")
+        assert await counts(c, DAY) == (1, 1)  # a child who left no longer counts
+
+
 async def test_principal_and_management_edit_any_class(app):
     _, cls, _, kid = await setup_class()
     for role in (Role.PRINCIPAL, Role.MANAGEMENT):

@@ -972,9 +972,72 @@
   margin-bottom: var(--space-5);
 }
 
-.attendance-toolbar__class {
-  flex: 1 1 280px;
-  max-width: 460px;
+.attendance-toolbar .field:has(input[type="search"]) {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+.attendance-periods {
+  margin-bottom: var(--space-5);
+}
+
+.attendance-group + .attendance-group {
+  margin-top: var(--space-6);
+}
+
+.attendance-group__title {
+  margin-bottom: var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.attendance-classes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attendance-class {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  color: var(--color-ink);
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+
+.attendance-class:hover {
+  border-color: var(--color-indigo);
+}
+
+.attendance-class__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.attendance-class__name,
+.attendance-class__teacher {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.attendance-class__name {
+  font-weight: 700;
+}
+
+.attendance-class__teacher {
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
 }
 
 .attendance-day__head {

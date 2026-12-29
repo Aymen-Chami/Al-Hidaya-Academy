@@ -23,8 +23,11 @@ def _scope(user: User) -> int | None:
 
 
 @router.get("/attendance/classes")
-async def list_attendance_classes(user: CanTeachUser, session: SessionDep) -> list[AttendanceClassOut]:
-    rows = await attendance.attendance_classes(session, teacher_id=_scope(user))
+async def list_attendance_classes(
+    user: CanTeachUser, session: SessionDep, day: date | None = None
+) -> list[AttendanceClassOut]:
+    """The classes this person can take attendance for, with how many students are marked on `day`."""
+    rows = await attendance.attendance_classes(session, teacher_id=_scope(user), day=day)
     return [AttendanceClassOut.model_validate(r) for r in rows]
 
 
