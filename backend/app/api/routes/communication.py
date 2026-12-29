@@ -1,0 +1,168 @@
+"""Messages, the weekly newsletter, the parents' assistant, and the menu badges."""
+
+from datetime import date, timedelta
+
+from fastapi import APIRouter, status
+from sqlalchemy import delete, insert, select, update
+
+from app.api.deps import CanTeachUser, CurrentUser, PrincipalUser, SessionDep, actor
+from app.core import clock
+from app.core.config import get_settings
+from app.core.errors import not_found
+from app.models import answers_t, assistant_questions_t
+from app.models.enums import ADMIN_ROLES, Role
+from app.schemas.communication import (
+    AlertsOut,
+    AnswerIn,
+    AnswerOut,
+    AskedOut,
+    AskIn,
+    AskOut,
+    AssistantAdminOut,
+    ClassNewsletterOut,
+    CreatedOut,
+    FamilyNewsletterOut,
+    NewsletterIn,
+    OversightOut,
+    RecipientOut,
+    ReplyIn,
+    ThreadDetailOut,
+    ThreadIn,
+    ThreadOut,
+)
+from app.services import assistant
+from app.services.engine import messages as engine
+from app.services.engine.newsletter import last_sunday, save_newsletter
+from app.services.engine.tx import engine_tx
+from app.services.queries import messages, tuition
+from app.services.queries.newsletter import family_newsletters, newsletter_status
+
+router = APIRouter(tags=["communication"])
+
+# ---------------------------------------------------------------- messages
+
+
+@router.get("/messages/recipients")
+async def list_recipients(user: CurrentUser, session: SessionDep) -> list[RecipientOut]:
+    return [RecipientOut.model_validate(r) for r in await messages.recipients(session, user)]
+
+
+@router.get("/messages")
+async def list_threads(user: CurrentUser, session: SessionDep) -> list[ThreadOut]:
+    return [ThreadOut.model_validate(t) for t in await messages.my_threads(session, user)]
+
+
+@router.post("/messages", status_code=status.HTTP_201_CREATED)
+async def start_thread(body: ThreadIn, user: CurrentUser) -> CreatedOut:
+    async with engine_tx() as tx:
+        return CreatedOut(id=await engine.start_thread(tx, actor(user), **body.model_dump()))
+
+
+@router.get("/messages/oversight")
+async def message_oversight(user: PrincipalUser, session: SessionDep) -> OversightOut:
+    """Every conversation with a teacher, and how long each teacher takes to answer."""
+    return OversightOut.model_validate(await messages.oversight(session))
+
+
+@router.get("/messages/{thread_id}")
+async def open_thread(thread_id: int, user: CurrentUser, session: SessionDep) -> ThreadDetailOut:
+    thread = await messages.open_thread(session, user, thread_id)
+    if thread is None:
+        raise not_found("Conversation")
+    return ThreadDetailOut.model_validate(thread)
+
+
+@router.post("/messages/{thread_id}/replies", status_code=status.HTTP_204_NO_CONTENT)
+async def reply(thread_id: int, body: ReplyIn, user: CurrentUser) -> None:
+    async with engine_tx() as tx:
+        await engine.reply(tx, actor(user), thread_id, body.body)
+
+
+# ---------------------------------------------------------------- newsletter
+
+
+@router.get("/newsletters")
+async def list_class_newsletters(
+    user: CanTeachUser, session: SessionDep, sunday: date | None = None
+) -> list[ClassNewsletterOut]:
+    """One Sunday's newsletter for each class this person teaches (staff: every class)."""
+    teacher_id = None if user.role in ADMIN_ROLES else user.id
+    rows = await newsletter_status(session, sunday or last_sunday(clock.school_today()), teacher_id=teacher_id)
+    return [ClassNewsletterOut.model_validate(r) for r in rows]
+
+
+@router.put("/newsletters/{class_id}/{sunday}", status_code=status.HTTP_204_NO_CONTENT)
+async def put_newsletter(class_id: int, sunday: date, body: NewsletterIn, user: CanTeachUser) -> None:
+    async with engine_tx() as tx:
+        await save_newsletter(tx, actor(user), class_id, sunday, body.covered, body.homework or None)
+
+
+@router.get("/me/newsletters")
+async def my_newsletters(user: CurrentUser, session: SessionDep) -> list[FamilyNewsletterOut]:
+    return [FamilyNewsletterOut.model_validate(n) for n in await family_newsletters(session, user.id)]
+
+
+# ---------------------------------------------------------------- assistant
+
+
+@router.post("/assistant/ask")
+async def ask_assistant(body: AskIn, user: CurrentUser, session: SessionDep) -> AskOut:
+    return AskOut.model_validate(await assistant.ask(session, user.id, body.question))
+
+
+@router.get("/assistant/answers")
+async def manage_answers(user: PrincipalUser, session: SessionDep) -> AssistantAdminOut:
+    """The approved answers, and the last questions people asked (without who asked)."""
+    answers = await session.execute(select(answers_t).order_by(answers_t.c.id))
+    asked = await session.execute(select(assistant_questions_t).order_by(assistant_questions_t.c.id.desc()).limit(50))
+    return AssistantAdminOut(
+        ai_connected=bool(get_settings().openai_api_key),
+        answers=[AnswerOut.model_validate(dict(r)) for r in answers.mappings()],
+        asked=[AskedOut.model_validate(dict(r)) for r in asked.mappings()],
+    )
+
+
+@router.post("/assistant/answers", status_code=status.HTTP_201_CREATED)
+async def add_answer(body: AnswerIn, user: PrincipalUser) -> CreatedOut:
+    async with engine_tx() as tx:
+        stmt = insert(answers_t).values(**body.model_dump(), updated_at=clock.utcnow()).returning(answers_t.c.id)
+        answer_id = (await tx.session.execute(stmt)).scalar_one()
+        tx.audit(actor(user), "answer.added", "answer", answer_id, question=body.question)
+    return CreatedOut(id=answer_id)
+
+
+@router.put("/assistant/answers/{answer_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def update_answer(answer_id: int, body: AnswerIn, user: PrincipalUser) -> None:
+    async with engine_tx() as tx:
+        stmt = update(answers_t).where(answers_t.c.id == answer_id)
+        result = await tx.session.execute(stmt.values(**body.model_dump(), updated_at=clock.utcnow()))
+        if not result.rowcount:
+            raise not_found("Answer")
+        tx.audit(actor(user), "answer.updated", "answer", answer_id, question=body.question)
+
+
+@router.delete("/assistant/answers/{answer_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_answer(answer_id: int, user: PrincipalUser) -> None:
+    async with engine_tx() as tx:
+        if not (await tx.session.execute(delete(answers_t).where(answers_t.c.id == answer_id))).rowcount:
+            raise not_found("Answer")
+        tx.audit(actor(user), "answer.deleted", "answer", answer_id)
+
+
+# ---------------------------------------------------------------- badges
+
+
+@router.get("/me/alerts")
+async def my_alerts(user: CurrentUser, session: SessionDep) -> AlertsOut:
+    s = await tuition.settings(session)
+    owed = 0
+    if s:
+        soon = clock.school_today() + timedelta(days=s["remind_days_before"])
+        owed = sum(
+            c["balance_cents"] > 0 and c["due_date"] <= soon for c in await tuition.family_charges(session, user.id)
+        )
+    missing = 0
+    if user.role == Role.TEACHER:
+        rows = await newsletter_status(session, last_sunday(clock.school_today()), teacher_id=user.id)
+        missing = sum(r["missing"] for r in rows)
+    return AlertsOut(messages=await messages.unread_count(session, user), payments=owed, newsletters=missing)

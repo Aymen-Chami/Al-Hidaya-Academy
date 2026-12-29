@@ -1,0 +1,285 @@
+"""Tuition charges and payments. The app records payments made elsewhere; it never moves money."""
+
+from collections import defaultdict
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from app.core import clock
+from app.core.errors import DomainError, not_found
+from app.core.school_year import Span, month_of, next_month, quarter_of
+from app.models import charges_t, enrollments_t, family_plans_t, payments_t, students_t, tuition_settings_t, users_t
+from app.models.enums import EnrollmentStatus, TuitionPlan
+from app.services.engine.tx import Actor, EngineTx
+
+# Charges appear this long before they're due, so parents can see (and pay) them early.
+SHOW_DAYS_BEFORE_DUE = 14
+# A family that joins after the due date gets this long before their first charge is late.
+LATE_JOINER_DAYS = 7
+# After downtime, a due-day reminder may still go out this many days late, but never later.
+REMINDER_GRACE_DAYS = 3
+
+
+def fee_for(children: int, fee_cents: int, sibling_discount_percent: int) -> int:
+    """Full fee for the first child, the discounted fee for each one after."""
+    if children <= 0:
+        return 0
+    sibling = round(fee_cents * (100 - sibling_discount_percent) / 100)
+    return fee_cents + (children - 1) * sibling
+
+
+async def get_settings_row(tx: EngineTx) -> Any | None:
+    return (await tx.session.execute(select(tuition_settings_t))).mappings().first()
+
+
+async def save_settings(tx: EngineTx, actor: Actor, values: dict[str, Any]) -> None:
+    values = {**values, "updated_at": clock.utcnow()}
+    stmt = pg_insert(tuition_settings_t).values(id=1, **values)
+    await tx.session.execute(stmt.on_conflict_do_update(index_elements=["id"], set_=values))
+    tx.audit(
+        actor,
+        "tuition.settings_saved",
+        "tuition",
+        None,
+        **{k: v for k, v in values.items() if isinstance(v, int)},
+    )
+    await sync_charges(tx)
+
+
+async def set_plan(tx: EngineTx, actor: Actor, family_id: int, plan: TuitionPlan) -> None:
+    """Switches how a family pays. Untouched current and coming charges are replaced; once something
+    has been paid in a quarter, that quarter finishes on the old plan."""
+    if not (await tx.session.execute(select(users_t.c.id).where(users_t.c.id == family_id))).first():
+        raise not_found("Family")
+    stmt = pg_insert(family_plans_t).values(family_id=family_id, plan=plan)
+    await tx.session.execute(stmt.on_conflict_do_update(index_elements=["family_id"], set_={"plan": plan}))
+    await tx.session.execute(
+        delete(charges_t).where(
+            charges_t.c.family_id == family_id,
+            charges_t.c.plan != plan,
+            charges_t.c.period_end >= clock.school_today(),
+            charges_t.c.locked.is_(False),
+            ~select(payments_t.c.id).where(payments_t.c.charge_id == charges_t.c.id).exists(),
+        )
+    )
+    tx.audit(actor, "tuition.plan_set", "user", family_id, plan=plan.value)
+    await sync_charges(tx)
+
+
+async def sync_charges(tx: EngineTx) -> None:
+    """Brings charges up to date with the fees and approved enrollments. Safe to run any time.
+
+    Creates what's missing, and re-prices current or coming charges nobody has paid toward or edited.
+    A family is billed only from the month its first child was approved."""
+    s = await get_settings_row(tx)
+    if s is None:
+        return
+    today = clock.school_today()
+    families = (
+        await tx.session.execute(
+            select(
+                students_t.c.family_id,
+                func.count(students_t.c.id.distinct()).label("children"),
+                func.min(func.coalesce(enrollments_t.c.decided_at, enrollments_t.c.created_at)).label("since"),
+                family_plans_t.c.plan,
+            )
+            .join(enrollments_t, enrollments_t.c.student_id == students_t.c.id)
+            .join(users_t, users_t.c.id == students_t.c.family_id)
+            .outerjoin(family_plans_t, family_plans_t.c.family_id == students_t.c.family_id)
+            .where(enrollments_t.c.status == EnrollmentStatus.APPROVED, users_t.c.is_active.is_(True))
+            .group_by(students_t.c.family_id, family_plans_t.c.plan)
+        )
+    ).all()
+    paid = (
+        select(payments_t.c.charge_id, func.sum(payments_t.c.amount_cents).label("paid"))
+        .group_by(payments_t.c.charge_id)
+        .subquery()
+    )
+    existing: dict[int, dict[date, Any]] = defaultdict(dict)
+    for c in await tx.session.execute(
+        select(charges_t, paid.c.paid).outerjoin(paid, paid.c.charge_id == charges_t.c.id)
+    ):
+        existing[c.family_id][c.period_start] = c
+
+    # Nobody left enrolled: drop charges for periods that haven't started and nobody touched.
+    enrolled = {f.family_id for f in families}
+    stale = [
+        c.id
+        for fid, by_start in existing.items()
+        if fid not in enrolled
+        for c in by_start.values()
+        if c.period_start > today and not c.locked and not c.paid
+    ]
+    if stale:
+        await tx.session.execute(delete(charges_t).where(charges_t.c.id.in_(stale)))
+
+    months: dict[Span, list[Span]] = defaultdict(list)  # quarter -> its billed months
+    day = s["first_month"].replace(day=1)
+    while day <= s["last_month"]:
+        months[quarter_of(day)].append(month_of(day))
+        day = next_month(day)
+
+    for fam in families:
+        since = fam.since.astimezone(clock.school_now().tzinfo).date()
+        mine = existing[fam.family_id]
+        for quarter, quarter_months in months.items():
+            begun = {c.plan for start, c in mine.items() if quarter.start <= start <= quarter.end}
+            # A quarter keeps the plan it began on, so a family is never billed twice or skipped.
+            plan = next(iter(begun)) if len(begun) == 1 else fam.plan or TuitionPlan.MONTHLY
+            if plan == TuitionPlan.QUARTERLY:
+                spans = [Span(quarter_months[0].start, quarter_months[-1].end, quarter.label)]
+                fee = s["quarterly_cents"]
+            else:
+                spans, fee = quarter_months, s["monthly_cents"]
+            amount = fee_for(fam.children, fee, s["sibling_discount_percent"])
+            for span in spans:
+                due = span.start.replace(day=s["due_day"])
+                if span.end < since or due - timedelta(days=SHOW_DAYS_BEFORE_DUE) > today:
+                    continue
+                current = mine.get(span.start)
+                if current is None:
+                    if due < today <= span.end:
+                        due = today + timedelta(days=LATE_JOINER_DAYS)
+                    await tx.session.execute(
+                        insert(charges_t).values(
+                            family_id=fam.family_id,
+                            plan=plan,
+                            label=span.label,
+                            period_start=span.start,
+                            period_end=span.end,
+                            due_date=due,
+                            children=fam.children,
+                            amount_cents=amount,
+                            created_at=clock.utcnow(),
+                        )
+                    )
+                elif (
+                    span.end >= today
+                    and not current.locked
+                    and not current.paid
+                    and (current.amount_cents, current.children) != (amount, fam.children)
+                ):
+                    await tx.session.execute(
+                        update(charges_t)
+                        .where(charges_t.c.id == current.id)
+                        .values(amount_cents=amount, children=fam.children)
+                    )
+
+
+async def _require_charge(tx: EngineTx, charge_id: int) -> tuple[Any, int]:
+    charge = (await tx.session.execute(select(charges_t).where(charges_t.c.id == charge_id))).mappings().first()
+    if charge is None:
+        raise not_found("Charge")
+    paid = (
+        await tx.session.execute(
+            select(func.coalesce(func.sum(payments_t.c.amount_cents), 0)).where(payments_t.c.charge_id == charge_id)
+        )
+    ).scalar_one()
+    return charge, paid
+
+
+async def set_amount(tx: EngineTx, actor: Actor, charge_id: int, amount_cents: int) -> None:
+    """Changes what a family owes for one period (0 waives it)."""
+    charge, paid = await _require_charge(tx, charge_id)
+    if amount_cents < paid:
+        raise DomainError("BELOW_PAID", "They've already paid more than that. Remove a payment first.")
+    await tx.session.execute(
+        update(charges_t).where(charges_t.c.id == charge_id).values(amount_cents=amount_cents, locked=True)
+    )
+    tx.audit(actor, "tuition.amount_changed", "charge", charge_id, before=charge["amount_cents"], after=amount_cents)
+
+
+async def record_payment(tx: EngineTx, actor: Actor, charge_id: int, values: dict[str, Any]) -> int:
+    charge, paid = await _require_charge(tx, charge_id)
+    balance = charge["amount_cents"] - paid
+    if values["amount_cents"] > balance:
+        raise DomainError(
+            "MORE_THAN_OWED",
+            f"Only ${balance / 100:,.2f} is still owed for {charge['label']}."
+            if balance
+            else f"{charge['label']} is already paid in full.",
+        )
+    if values["paid_on"] > clock.school_today():
+        raise DomainError("FUTURE_DATE", "The payment date can't be in the future.", status_code=422)
+    payment_id = (
+        await tx.session.execute(
+            insert(payments_t)
+            .values(charge_id=charge_id, recorded_by=actor.id, created_at=clock.utcnow(), **values)
+            .returning(payments_t.c.id)
+        )
+    ).scalar_one()
+    tx.audit(
+        actor,
+        "payment.recorded",
+        "charge",
+        charge_id,
+        payment_id=payment_id,
+        amount_cents=values["amount_cents"],
+        method=values["method"].value,
+    )
+    return payment_id
+
+
+async def remove_payment(tx: EngineTx, actor: Actor, payment_id: int) -> None:
+    """Takes back a payment entered by mistake. The audit log keeps what it was."""
+    row = (
+        await tx.session.execute(delete(payments_t).where(payments_t.c.id == payment_id).returning(payments_t))
+    ).first()
+    if row is None:
+        raise not_found("Payment")
+    tx.audit(
+        actor,
+        "payment.removed",
+        "charge",
+        row.charge_id,
+        payment_id=payment_id,
+        amount_cents=row.amount_cents,
+        method=row.method.value,
+        paid_on=row.paid_on.isoformat(),
+    )
+
+
+async def send_reminders(tx: EngineTx) -> int:
+    """Emails families about unpaid charges: once a few days before the due date, once on it."""
+    s = await get_settings_row(tx)
+    if s is None or not s["reminders_on"]:
+        return 0
+    today = clock.school_today()
+    paid = (
+        select(func.coalesce(func.sum(payments_t.c.amount_cents), 0))
+        .where(payments_t.c.charge_id == charges_t.c.id)
+        .scalar_subquery()
+    )
+    rows = (
+        await tx.session.execute(
+            select(charges_t, paid.label("paid"), users_t.c.email, users_t.c.first_name)
+            .join(users_t, users_t.c.id == charges_t.c.family_id)
+            .where(
+                charges_t.c.amount_cents > paid,
+                users_t.c.is_active.is_(True),
+                charges_t.c.due_date >= today - timedelta(days=REMINDER_GRACE_DAYS),
+                charges_t.c.due_date <= today + timedelta(days=s["remind_days_before"]),
+            )
+        )
+    ).all()
+    sent = 0
+    for c in rows:
+        due_now = c.due_date <= today
+        if c.reminded_due_at if due_now else c.reminded_before_at:
+            continue
+        tx.email(
+            c.email,
+            "payment_reminder",
+            first_name=c.first_name,
+            label=c.label,
+            amount=f"${(c.amount_cents - c.paid) / 100:,.2f}",
+            due_date=f"{c.due_date:%A, %B} {c.due_date.day}",
+            due_now=due_now,
+            instructions=s["instructions"],
+        )
+        column = charges_t.c.reminded_due_at if due_now else charges_t.c.reminded_before_at
+        await tx.session.execute(update(charges_t).where(charges_t.c.id == c.id).values({column: clock.utcnow()}))
+        sent += 1
+    return sent

@@ -100,6 +100,37 @@ def _class_cancelled(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _payment_reminder(p: dict[str, Any]) -> tuple[str, str]:
+    when = "is due now" if p["due_now"] else f"is due on {p['due_date']}"
+    how = f"\n\nHow to pay:\n{p['instructions']}" if p.get("instructions") else ""
+    return (
+        f"Tuition reminder: {p['label']}",
+        f"Assalamu alaikum {p['first_name']},\n\n"
+        f"Your Sunday School tuition for {p['label']}, {p['amount']}, {when}.{how}\n\n"
+        "If you've already paid, thank you. It may not have been recorded yet, so please let us know if this "
+        f"looks wrong. You can see your payments at {get_settings().app_base_url}/#/my-payments." + SIGNATURE,
+    )
+
+
+def _new_message(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"New message from {p['sender']}: {p['subject']}",
+        f"{p['sender']} wrote:\n\n{p['body']}\n\n"
+        f"Please answer in the app, not by email: {get_settings().app_base_url}/#/messages" + SIGNATURE,
+    )
+
+
+def _newsletter_reminder(p: dict[str, Any]) -> tuple[str, str]:
+    classes = "\n".join(f"- {name}" for name in p["classes"])
+    return (
+        f"Newsletter needed: Sunday, {p['sunday']}",
+        f"Assalamu alaikum {p['first_name']},\n\n"
+        f"Families are waiting to hear what your class covered on Sunday, {p['sunday']}. "
+        f"We don't have the newsletter yet for:\n{classes}\n\n"
+        f"It only takes a minute: {get_settings().app_base_url}/#/newsletter" + SIGNATURE,
+    )
+
+
 TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "signup_code": _signup_code,
     "reset_code": _reset_code,
@@ -110,6 +141,9 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "waitlist_promoted": _waitlist_promoted,
     "enrollment_removed": _enrollment_removed,
     "class_cancelled": _class_cancelled,
+    "payment_reminder": _payment_reminder,
+    "new_message": _new_message,
+    "newsletter_reminder": _newsletter_reminder,
 }
 
 

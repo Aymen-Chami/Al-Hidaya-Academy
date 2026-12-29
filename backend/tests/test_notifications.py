@@ -82,6 +82,16 @@ def test_every_template_renders():
         "status": "approved",
         "pruned": ["Fiqh"],
         "waitlisted": True,
+        "label": "October 2026",
+        "amount": "$50.00",
+        "due_date": "Monday, October 5",
+        "due_now": False,
+        "instructions": "Zelle",
+        "sender": "Fatima Ahmed",
+        "subject": "Hello",
+        "body": "Salaam",
+        "sunday": "October 4",
+        "classes": ["Seerah"],
     }
     for name in TEMPLATES:
         subject, body = render(name, samples)

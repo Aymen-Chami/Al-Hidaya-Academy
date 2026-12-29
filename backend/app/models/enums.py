@@ -56,6 +56,30 @@ class AttendanceStatus(StrEnum):
 FAMILY_ATTENDANCE_STATUSES = (AttendanceStatus.ON_TIME, AttendanceStatus.TARDY, AttendanceStatus.ABSENT)
 
 
+class TuitionPlan(StrEnum):
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+
+
+class PaymentMethod(StrEnum):
+    CASH = "cash"
+    ZELLE = "zelle"
+    PAYPAL = "paypal"
+    CARD = "card"
+    CHECK = "check"
+    OTHER = "other"
+
+
+class StarReason(StrEnum):
+    BEHAVIOR = "behavior"
+    CLASSWORK = "classwork"
+
+
+class ThreadKind(StrEnum):
+    TEACHER = "teacher"  # to one teacher; the Principal can read it
+    SCHOOL = "school"  # a question for the Principal
+
+
 class CodePurpose(StrEnum):
     SIGNUP = "signup"
     PASSWORD_RESET = "password_reset"  # noqa: S105 — not a secret

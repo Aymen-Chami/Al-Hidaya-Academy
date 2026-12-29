@@ -15,9 +15,12 @@ from app.api.routes import (
     attendance,
     auth,
     classes,
+    communication,
     family,
     health,
+    progress,
     teacher,
+    tuition,
 )
 from app.core.config import get_settings
 from app.core.csrf import OriginCheckMiddleware
@@ -75,6 +78,9 @@ def create_app() -> FastAPI:
         admin_people,
         admin_year,
         approvals,
+        tuition,
+        progress,
+        communication,
     ):
         api.include_router(module.router)
     app.include_router(api)
