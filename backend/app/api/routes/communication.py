@@ -33,6 +33,7 @@ from app.schemas.communication import (
 from app.services import assistant
 from app.services.engine import messages as engine
 from app.services.engine.newsletter import last_sunday, save_newsletter
+from app.services.engine.tuition import days_before
 from app.services.engine.tx import engine_tx
 from app.services.queries import messages, timesheets, tuition
 from app.services.queries.newsletter import family_newsletters, newsletter_status
@@ -158,9 +159,10 @@ async def my_alerts(user: CurrentUser, session: SessionDep) -> AlertsOut:
     s = await tuition.settings(session)
     owed = 0
     if s:
-        soon = clock.school_today() + timedelta(days=s["remind_days_before"])
+        today = clock.school_today()
         owed = sum(
-            c["balance_cents"] > 0 and c["due_date"] <= soon for c in await tuition.family_charges(session, user.id)
+            c["balance_cents"] > 0 and c["due_date"] <= today + timedelta(days=days_before(s, c["plan"]))
+            for c in await tuition.family_charges(session, user.id)
         )
     missing = 0
     if user.role == Role.TEACHER:

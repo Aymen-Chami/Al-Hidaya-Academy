@@ -244,6 +244,8 @@ without a refresh.
 - A parent can say **I sent a payment**. It counts only once the Principal confirms it. Reminders for that charge
   pause for up to 7 days. **Not received** emails the parent, and reminders start again.
 - Parents can download a receipt for each payment, and one for everything paid in a calendar year.
+- Monthly and quarterly families each have their own number of days for the first reminder (1 to 14). The page
+  shows the next dates for both.
 - Unpaid charges are emailed some days before the due date, on it, and then every 2 days until the
   payment is recorded or the charge is waived (`REMIND_EVERY_DAYS` in `app/services/engine/tuition.py`).
   Emails go out from 9 am school time, and everything overdue is in one email. Charges added after

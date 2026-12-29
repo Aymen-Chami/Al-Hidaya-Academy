@@ -16,7 +16,8 @@ class TuitionSettingsIn(Schema):
     due_day: Annotated[int, Field(ge=1, le=28)]
     first_month: date
     last_month: date
-    remind_days_before: Annotated[int, Field(ge=1, le=14)]
+    remind_days_before: Annotated[int, Field(ge=1, le=14)]  # monthly families
+    remind_days_before_quarterly: Annotated[int, Field(ge=1, le=14)]
     reminders_on: bool
     instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
 

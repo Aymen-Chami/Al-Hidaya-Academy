@@ -6,7 +6,7 @@ import { tuitionApi } from "../api/endpoints";
 import DataTable from "../components/DataTable";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, parseUsd, plural, schoolYear, toDay, usd } from "../lib/domain";
+import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, parseUsd, plural, schoolQuarters, schoolYear, toDay, usd } from "../lib/domain";
 
 const TABS = [
   { value: "report", label: "Who paid" },
@@ -390,6 +390,7 @@ function FeesForm({ saved, notify, onSaved }) {
       first: (saved?.first_month ?? today).slice(0, 7),
       last: (saved?.last_month ?? `${schoolYear(today).to.slice(0, 4)}-06-01`).slice(0, 7),
       before: String(saved?.remind_days_before ?? 3),
+      beforeQuarterly: String(saved?.remind_days_before_quarterly ?? 14),
       on: saved?.reminders_on ?? true,
       instructions: saved?.instructions ?? "",
     };
@@ -408,6 +409,7 @@ function FeesForm({ saved, notify, onSaved }) {
       first_month: `${f.first}-01`,
       last_month: `${f.last}-01`,
       remind_days_before: Number(f.before),
+      remind_days_before_quarterly: Number(f.beforeQuarterly),
       reminders_on: f.on,
       instructions: f.instructions,
     };
@@ -442,15 +444,18 @@ function FeesForm({ saved, notify, onSaved }) {
         <textarea className="input" rows={3} maxLength={1000} placeholder="Zelle to…, PayPal to…, checks payable to…" {...bind("instructions")} />
       </Field>
       <h2 className="panel__title section-gap--sm">Reminders</h2>
-      <p className="panel__subtitle">Parents who haven't paid get an email before the due date, on it, and then every 2 days until you record the payment.</p>
-      <div className="form-row section-gap--sm">
+      <p className="panel__subtitle">
+        Parents who haven't paid get an email before the due date, on it, and then every 2 days until you record the payment. Choose who pays monthly or quarterly under Families.
+      </p>
+      <div className="section-gap--sm">
         <label className="check">
           <input type="checkbox" checked={f.on} onChange={(e) => setF((x) => ({ ...x, on: e.target.checked }))} />
           Send reminders
         </label>
-        <Field label="Days before the due date">
-          <input className="input" type="number" min="1" max="14" required disabled={!f.on} {...bind("before")} />
-        </Field>
+      </div>
+      <div className="reminder-plans">
+        <ReminderPlan title="Monthly families" dues={dueDates(f, "monthly")} before={f.before} on={f.on} bind={bind("before")} />
+        <ReminderPlan title="Quarterly families" dues={dueDates(f, "quarterly")} before={f.beforeQuarterly} on={f.on} bind={bind("beforeQuarterly")} />
       </div>
       <div className="panel__footer">
         <ActionButton type="submit" className="btn btn--primary" busy={busy === "save"} disabled={monthly === null || quarterly === null}>
@@ -458,5 +463,63 @@ function FeesForm({ saved, notify, onSaved }) {
         </ActionButton>
       </div>
     </form>
+  );
+}
+
+// When bills are due between the first and last month billed, like the server works them out: every
+// month, or the first billed month of each quarter.
+function dueDates(f, plan) {
+  if (!f.first || !f.last || !(f.dueDay >= 1 && f.dueDay <= 28)) return [];
+  const months = [];
+  for (let [y, m] = f.first.split("-").map(Number); months.length < 24; m === 12 ? ((y += 1), (m = 1)) : (m += 1)) {
+    const month = `${y}-${String(m).padStart(2, "0")}`;
+    if (month > f.last) break;
+    months.push(`${month}-${String(f.dueDay).padStart(2, "0")}`);
+  }
+  if (plan === "monthly") return months;
+  const quarterOf = (day) => schoolQuarters(day).find((q) => day >= q.from && day <= q.to).from;
+  return months.filter((day, i) => i === 0 || quarterOf(day) !== quarterOf(months[i - 1]));
+}
+
+// One plan's setting, with the dates it leads to.
+function ReminderPlan({ title, dues, before, on, bind }) {
+  const today = toDay(new Date());
+  const days = Number(before);
+  const valid = days >= 1 && days <= 14;
+  const next = dues.filter((d) => d >= today).slice(0, 3);
+  const short = (d) => formatDay(d, { month: "short", day: "numeric" });
+  const firstEmail = (due) => {
+    const [y, m, d] = due.split("-").map(Number);
+    return toDay(new Date(y, m - 1, d - days));
+  };
+  return (
+    <fieldset className="reminder-plan">
+      <legend className="rows__title">{title}</legend>
+      <Field label="First reminder, days before it's due">
+        <input className="input" type="number" min="1" max="14" required disabled={!on} {...bind} />
+      </Field>
+      {!on ? (
+        <p className="muted">Reminders are off.</p>
+      ) : next.length === 0 || !valid ? (
+        <p className="muted">{valid ? "No more bills between these months." : "Enter 1 to 14 days."}</p>
+      ) : (
+        <table className="reminder-dates" aria-label={`Next dates for ${title.toLowerCase()}`}>
+          <thead>
+            <tr>
+              <th scope="col">Due</th>
+              <th scope="col">First reminder</th>
+            </tr>
+          </thead>
+          <tbody>
+            {next.map((due) => (
+              <tr key={due}>
+                <th scope="row">{short(due)}</th>
+                <td>{firstEmail(due) < today ? "Right away, if unpaid" : short(firstEmail(due))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </fieldset>
   );
 }

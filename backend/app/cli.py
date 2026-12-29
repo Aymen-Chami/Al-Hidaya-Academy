@@ -177,6 +177,7 @@ async def seed_portal(tx, principal, staff, families, class_ids, children) -> No
             "first_month": max(year.start, clock.school_today().replace(day=1)),
             "last_month": date(year.end.year, 6, 1),
             "remind_days_before": 3,
+            "remind_days_before_quarterly": 14,
             "reminders_on": True,
             "instructions": "Demo: Zelle to office@example.com, or bring cash or a check on Sunday.",
         },

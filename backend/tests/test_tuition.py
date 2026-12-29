@@ -20,6 +20,7 @@ FEES = {
     "first_month": "2026-09-01",
     "last_month": "2027-06-01",
     "remind_days_before": 3,
+    "remind_days_before_quarterly": 3,
     "reminders_on": True,
     "instructions": "Zelle to office@example.com",
 }
@@ -194,6 +195,31 @@ async def test_overdue_families_are_counted_for_the_principal(app, at):
     for charge in await charges_of(app, fam):
         await pay(app, principal, charge, 5000)
     assert await overdue(principal) == 0
+
+
+async def test_quarterly_families_can_be_reminded_earlier_than_monthly_ones(app, at):
+    principal, monthly = await start(app, remind_days_before_quarterly=10)
+    quarterly = await approved_family(principal)
+    await set_plan(principal, quarterly, TuitionPlan.QUARTERLY)
+    at(2026, 12, 25)
+    async with engine_tx() as tx:
+        await tuition.sync_charges(tx)  # adds November, December and January
+    for fam in (monthly, quarterly):  # settle this quarter, so only January is left
+        for charge in await charges_of(app, fam):
+            if charge["due_date"] != "2027-01-05":
+                await pay(app, principal, charge, charge["amount_cents"], paid_on="2026-12-20")
+
+    async def reminded(day):
+        before = len(await f.outbox("payment_reminder"))
+        at(*day)
+        await run_scheduled()
+        return [m["to_email"] for m in (await f.outbox("payment_reminder"))[before:]]
+
+    assert await reminded((2026, 12, 25)) == []  # January 5 is 11 days away
+    assert await reminded((2026, 12, 26)) == [quarterly.email]
+    assert await reminded((2027, 1, 1)) == []
+    assert await reminded((2027, 1, 2)) == [monthly.email]
+    assert set(await reminded((2027, 1, 5))) == {monthly.email, quarterly.email}
 
 
 async def test_reminders_wait_for_the_morning_and_stop_when_turned_off(app, at):

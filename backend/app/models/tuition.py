@@ -22,7 +22,8 @@ class TuitionSettings(Base):
     due_day: Mapped[int]
     first_month: Mapped[date]
     last_month: Mapped[date]
-    remind_days_before: Mapped[int]
+    remind_days_before: Mapped[int]  # families paying monthly
+    remind_days_before_quarterly: Mapped[int]
     reminders_on: Mapped[bool]
     instructions: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())

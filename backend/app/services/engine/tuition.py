@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
@@ -311,6 +311,11 @@ async def remove_payment(tx: EngineTx, actor: Actor, payment_id: int) -> None:
     )
 
 
+def days_before(settings: Any, plan: TuitionPlan) -> int:
+    """How long before the due date a family on this plan gets its first reminder."""
+    return settings["remind_days_before_quarterly" if plan == TuitionPlan.QUARTERLY else "remind_days_before"]
+
+
 async def send_reminders(tx: EngineTx) -> int:
     """Emails families about unpaid tuition: once a few days before the due date, then on it and every
     REMIND_EVERY_DAYS after, until it's paid (or waived). Everything overdue goes in one email."""
@@ -335,7 +340,15 @@ async def send_reminders(tx: EngineTx) -> int:
             .where(
                 charges_t.c.amount_cents > paid,
                 users_t.c.is_active.is_(True),
-                charges_t.c.due_date <= today + timedelta(days=s["remind_days_before"]),
+                or_(
+                    *(
+                        and_(
+                            charges_t.c.plan == plan,
+                            charges_t.c.due_date <= today + timedelta(days=days_before(s, plan)),
+                        )
+                        for plan in TuitionPlan
+                    )
+                ),
                 ~select(payment_notices_t.c.id)
                 .where(
                     payment_notices_t.c.charge_id == charges_t.c.id,

@@ -3390,3 +3390,43 @@ button.glance__card:hover,
     flex-basis: calc(100% - 120px);
   }
 }
+
+/* 23. Reminders per plan ------------------------------------------------------------------ */
+.reminder-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-4);
+}
+
+.reminder-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+}
+
+.reminder-plan legend {
+  padding: 0 var(--space-2);
+}
+
+.reminder-dates {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.reminder-dates th,
+.reminder-dates td {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-line);
+  font-weight: 400;
+  text-align: left;
+}
+
+.reminder-dates thead th {
+  color: var(--color-ink-muted);
+}
