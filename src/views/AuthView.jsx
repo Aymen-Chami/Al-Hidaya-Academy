@@ -4,7 +4,7 @@
 import { useEffect, useId, useState } from "react";
 import { ArrowLeft, ArrowRight, KeyRound, LogIn, MailCheck, ShieldCheck, UserPlus } from "lucide-react";
 import { authApi } from "../api/endpoints";
-import { homeRouteFor, useAuth } from "../auth/context";
+import { useAuth } from "../auth/context";
 import { ActionButton } from "../components/ui";
 import { cx } from "../lib/cx";
 
@@ -59,8 +59,8 @@ function LoginForm({ navigate, next }) {
     setBusy(true);
     setError("");
     try {
-      const me = await login(email, password, code || null);
-      navigate(next ?? homeRouteFor(me));
+      await login(email, password, code || null);
+      navigate(next ?? "home");
     } catch (err) {
       if (err.code === "CODE_REQUIRED") setCode("");
       else setError(err.message);
@@ -187,7 +187,7 @@ function CodeFlow({ kind, navigate, notify }) {
         : await authApi.resetComplete(token, fields.password);
       setUser(me);
       notify(isSignup ? `Welcome, ${me.first_name}! Add your child to get started.` : "Password updated — you're logged in.");
-      navigate(homeRouteFor(me));
+      navigate("home");
     });
 
   const set = (key) => (value) => setFields((f) => ({ ...f, [key]: value }));

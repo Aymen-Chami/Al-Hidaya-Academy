@@ -148,4 +148,5 @@ class AlertsOut(Schema):
     messages: int
     payments: int
     newsletters: int
+    overdue: int  # families behind on tuition (Principal and Treasurer)
     removals: int  # children the Principal is asked to remove

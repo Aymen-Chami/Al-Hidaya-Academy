@@ -79,6 +79,7 @@ function NewAnnouncement({ notify, onPosted }) {
         <ConfirmStrip
           title={n == null ? "Send this announcement?" : `Email this to ${n} ${n === 1 ? "person" : "people"}?`}
           icon={Send}
+          tone="info"
           body="Emails can't be taken back."
           confirmLabel="Send"
           busy={busy === "post"}

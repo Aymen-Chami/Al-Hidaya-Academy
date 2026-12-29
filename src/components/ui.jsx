@@ -411,10 +411,10 @@ export function CrownBadge({ priority, onClick, busy }) {
 }
 
 // Inline "are you sure?" — focus starts on Cancel so a stray Enter can't destroy anything.
-export function ConfirmStrip({ title, body, confirmLabel = "Delete", cancelLabel = "Cancel", icon: Icon = Trash2, onConfirm, onCancel, busy }) {
+export function ConfirmStrip({ title, body, confirmLabel = "Delete", cancelLabel = "Cancel", icon: Icon = Trash2, tone = "danger", onConfirm, onCancel, busy }) {
   const titleId = useId();
   return (
-    <div className="confirm-strip" role="alertdialog" aria-labelledby={titleId} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
+    <div className={cx("confirm-strip", tone === "info" && "confirm-strip--info")} role="alertdialog" aria-labelledby={titleId} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
       <span className="confirm-strip__icon" aria-hidden="true">
         <Icon size={18} />
       </span>
@@ -428,7 +428,7 @@ export function ConfirmStrip({ title, body, confirmLabel = "Delete", cancelLabel
         <button type="button" className="btn btn--ghost btn--sm" onClick={onCancel} autoFocus>
           {cancelLabel}
         </button>
-        <ActionButton className="btn btn--danger btn--sm" onClick={onConfirm} busy={busy}>
+        <ActionButton className={cx("btn btn--sm", tone === "info" ? "btn--primary" : "btn--danger")} onClick={onConfirm} busy={busy}>
           {confirmLabel}
         </ActionButton>
       </div>

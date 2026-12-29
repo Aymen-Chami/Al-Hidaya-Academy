@@ -10,7 +10,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import not_found
 from app.models import answers_t, assistant_questions_t
-from app.models.enums import ADMIN_ROLES, Role
+from app.models.enums import ADMIN_ROLES, TUITION_ROLES, Role
 from app.schemas.communication import (
     AlertsOut,
     AnswerIn,
@@ -170,5 +170,6 @@ async def my_alerts(user: CurrentUser, session: SessionDep) -> AlertsOut:
         messages=await messages.unread_count(session, user),
         payments=owed,
         newsletters=missing,
+        overdue=await tuition.overdue_families(session) if user.role in TUITION_ROLES else 0,
         removals=len(await removal_requests(session)) if user.role == Role.PRINCIPAL else 0,
     )

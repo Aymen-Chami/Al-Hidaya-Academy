@@ -97,6 +97,12 @@ async def report(session: AsyncSession, start: date, end: date) -> dict:
     }
 
 
+async def overdue_families(session: AsyncSession) -> int:
+    """How many families have an unpaid charge past its due date."""
+    charges = await _charges(session, charges_t.c.due_date < clock.school_today())
+    return len({c["family_id"] for c in charges if c["status"] == "overdue"})
+
+
 async def families(session: AsyncSession) -> dict:
     """Every family with an approved child, and how they pay."""
     rows = await session.execute(

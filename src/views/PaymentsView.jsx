@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { CreditCard, Download, Pencil, Plus, Settings2, Trash2, Users } from "lucide-react";
 import { tuitionApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
+import DataTable from "../components/DataTable";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, parseUsd, plural, schoolYear, toDay, usd } from "../lib/domain";
@@ -123,82 +124,118 @@ function Report({ notify, onSetUp }) {
               ]}
             />
           </div>
-          <section className="panel" aria-label="Families">
-            {shown.length === 0 && <p className="muted">No families here.</p>}
-            <ul className="rows">
-              {shown.map((c) => (
-                <Charge key={c.id} canChangeAmount={!!onSetUp} charge={c} notify={notify} reload={report.reload} />
-              ))}
-            </ul>
-          </section>
+          {shown.length === 0 ? <p className="muted">No families here.</p> : <Charges label={`Payments for ${r.label}`} charges={shown} canChangeAmount={!!onSetUp} notify={notify} reload={report.reload} />}
         </>
       )}
     </>
   );
 }
 
-function Charge({ charge: c, canChangeAmount, notify, reload }) {
-  const [open, setOpen] = useState(null); // "pay" | "amount" | a payment being removed
+// One line per family. Recording a payment or changing the amount opens under the line.
+function Charges({ label, charges, canChangeAmount, notify, reload }) {
+  const [open, setOpen] = useState(null); // { id, what: "pay" | "amount" | a payment being removed }
   const { run, busy } = useAction(notify);
   const close = () => {
     setOpen(null);
     reload();
   };
-  return (
-    <li className="rows__item rows__item--wrap">
-      <div className="rows__main">
-        <p className="rows__title">{fullName(c.family)}</p>
-        <p className="muted">{[c.family.email, c.family.phone].filter(Boolean).join(" · ")}</p>
-        <p className="muted">
-          {c.label} · {plural(c.children, "child", "ren")} · due {formatDay(c.due_date)}
-        </p>
-        {c.payments.map((p) => (
-          <p key={p.id} className="payment-line">
-            {usd(p.amount_cents)} by {PAYMENT_METHODS[p.method]} on {formatDay(p.paid_on)}
-            {p.note ? ` (${p.note})` : ""}
-            <button type="button" className="icon-btn icon-btn--danger" onClick={() => setOpen(p)} aria-label={`Remove the ${usd(p.amount_cents)} payment`}>
-              <Trash2 size={14} />
+  const toggle = (c, what) => setOpen(open?.id === c.id && open.what === what ? null : { id: c.id, what });
+  const isOpen = (c, what) => open?.id === c.id && open.what === what;
+
+  const columns = [
+    {
+      key: "family",
+      label: "Family",
+      value: (c) => `${c.family.last_name} ${c.family.first_name}`,
+      render: (c) => (
+        <>
+          <strong>{fullName(c.family)}</strong>
+          <span className="table__sub">{[c.family.email, c.family.phone].filter(Boolean).join(" · ")}</span>
+        </>
+      ),
+    },
+    {
+      key: "for",
+      label: "For",
+      render: (c) => (
+        <>
+          {c.label}
+          <span className="table__sub">{plural(c.children, "child", "ren")}</span>
+        </>
+      ),
+    },
+    { key: "due", label: "Due", value: (c) => c.due_date, render: (c) => formatDay(c.due_date) },
+    { key: "amount", label: "Amount", value: (c) => c.amount_cents, render: (c) => usd(c.amount_cents) },
+    {
+      key: "paid",
+      label: "Paid",
+      value: (c) => c.paid_cents,
+      render: (c) =>
+        c.payments.length > 0 &&
+        c.payments.map((p) => (
+            <span key={p.id} className="payment-line">
+              <span>
+                {usd(p.amount_cents)}
+                <span className="table__sub">
+                  {PAYMENT_METHODS[p.method]}, {formatDay(p.paid_on)}
+                  {p.note ? ` (${p.note})` : ""}
+                </span>
+              </span>
+              <button type="button" className="icon-btn icon-btn--danger" onClick={() => setOpen({ id: c.id, what: p })} aria-label={`Remove the ${usd(p.amount_cents)} payment`}>
+                <Trash2 size={14} />
+              </button>
+            </span>
+          )),
+    },
+    { key: "left", label: "Still owed", value: (c) => c.balance_cents, render: (c) => c.balance_cents > 0 && <strong>{usd(c.balance_cents)}</strong> },
+    {
+      key: "status",
+      label: "Status",
+      value: (c) => ["overdue", "due", "partial", "paid", "waived"].indexOf(c.status),
+      render: (c) => <Pill tone={CHARGE_STATUS[c.status].tone}>{CHARGE_STATUS[c.status].label}</Pill>,
+    },
+    {
+      key: "actions",
+      label: "",
+      end: true,
+      render: (c) => (
+        <span className="table__actions">
+          {c.balance_cents > 0 && (
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => toggle(c, "pay")} aria-expanded={isOpen(c, "pay")} aria-label={`Record payment from ${fullName(c.family)}`}>
+              <Plus size={15} aria-hidden="true" />
+              Record payment
             </button>
-          </p>
-        ))}
-      </div>
-      <div className="rows__end">
-        <strong>{usd(c.amount_cents)}</strong>
-        <Pill tone={CHARGE_STATUS[c.status].tone}>{CHARGE_STATUS[c.status].label}</Pill>
-        {c.paid_cents > 0 && c.balance_cents > 0 && <span className="muted">{usd(c.balance_cents)} left</span>}
-      </div>
-      <div className="rows__tools">
-        {c.balance_cents > 0 && (
-          <button type="button" className="btn btn--primary btn--sm" onClick={() => setOpen(open === "pay" ? null : "pay")} aria-expanded={open === "pay"}>
-            <Plus size={15} aria-hidden="true" />
-            Record payment
-          </button>
-        )}
-        {canChangeAmount && (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen(open === "amount" ? null : "amount")} aria-expanded={open === "amount"}>
-            <Pencil size={15} aria-hidden="true" />
-            Change amount
-          </button>
-        )}
-      </div>
-      {open === "pay" && <PaymentForm charge={c} busy={busy === "pay"} onSubmit={(fields) => run("pay", () => tuitionApi.pay(c.id, fields), { success: "Payment recorded." }).then((ok) => ok && close())} />}
-      {open === "amount" && (
+          )}
+          {canChangeAmount && (
+            <button type="button" className="icon-btn" onClick={() => toggle(c, "amount")} aria-expanded={isOpen(c, "amount")} aria-label={`Change amount for ${fullName(c.family)}`} title="Change amount">
+              <Pencil size={15} aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      ),
+    },
+  ];
+
+  const detail = (c) => {
+    if (open?.id !== c.id) return null;
+    if (open.what === "pay") return <PaymentForm charge={c} busy={busy === "pay"} onSubmit={(fields) => run("pay", () => tuitionApi.pay(c.id, fields), { success: "Payment recorded." }).then((ok) => ok && close())} />;
+    if (open.what === "amount")
+      return (
         <AmountForm charge={c} busy={busy === "amount"} onSubmit={(cents) => run("amount", async () => (await tuitionApi.setAmount(c.id, cents), true), { success: "Amount changed." }).then((ok) => ok && close())} />
-      )}
-      {open?.id && (
-        <div className="rows__form">
-          <ConfirmStrip
-            title={`Remove the ${usd(open.amount_cents)} payment?`}
-            body="Do this only if it was entered by mistake. The family will show as owing it again."
-            confirmLabel="Remove payment"
-            busy={busy === "remove"}
-            onCancel={() => setOpen(null)}
-            onConfirm={() => run("remove", () => tuitionApi.removePayment(open.id), { success: "Payment removed.", after: close })}
-          />
-        </div>
-      )}
-    </li>
-  );
+      );
+    return (
+      <ConfirmStrip
+        title={`Remove the ${usd(open.what.amount_cents)} payment?`}
+        body="Do this only if it was entered by mistake. The family will show as owing it again."
+        confirmLabel="Remove payment"
+        busy={busy === "remove"}
+        onCancel={() => setOpen(null)}
+        onConfirm={() => run("remove", () => tuitionApi.removePayment(open.what.id), { success: "Payment removed.", after: close })}
+      />
+    );
+  };
+
+  return <DataTable label={label} columns={columns} rows={charges} initialSort="family" renderDetail={detail} />;
 }
 
 function PaymentForm({ charge, busy, onSubmit }) {
@@ -279,28 +316,35 @@ function Families({ notify }) {
           Families appear once a child is approved for a class.
         </EmptyState>
       )}
-      <ul className="rows">
-        {list.map((f) => (
-          <li key={f.id} className="rows__item">
-            <div className="rows__main">
-              <p className="rows__title">{fullName(f)}</p>
-              <p className="muted">
-                {f.email} · {plural(f.children, "child", "ren")}
-              </p>
-            </div>
-            <select
-              className="input input--sm level-select"
-              aria-label={`Plan for ${fullName(f)}`}
-              value={f.plan}
-              disabled={busy === `plan-${f.id}`}
-              onChange={(e) => run(`plan-${f.id}`, () => tuitionApi.setPlan(f.id, e.target.value), { success: "Plan saved.", after: families.reload })}
-            >
-              <option value="monthly">Monthly</option>
-              <option value="quarterly">Quarterly</option>
-            </select>
-          </li>
-        ))}
-      </ul>
+      {list.length > 0 && (
+        <DataTable
+          label="How each family pays"
+          rows={list}
+          initialSort="family"
+          columns={[
+            { key: "family", label: "Family", value: (f) => `${f.last_name} ${f.first_name}`, render: (f) => <strong>{fullName(f)}</strong> },
+            { key: "email", label: "Email", value: (f) => f.email, render: (f) => f.email },
+            { key: "children", label: "Children", value: (f) => f.children, render: (f) => f.children },
+            {
+              key: "plan",
+              label: "Pays",
+              value: (f) => f.plan,
+              render: (f) => (
+                <select
+                  className="input input--sm"
+                  aria-label={`Plan for ${fullName(f)}`}
+                  value={f.plan}
+                  disabled={busy === `plan-${f.id}`}
+                  onChange={(e) => run(`plan-${f.id}`, () => tuitionApi.setPlan(f.id, e.target.value), { success: "Plan saved.", after: families.reload })}
+                >
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                </select>
+              ),
+            },
+          ]}
+        />
+      )}
     </section>
   );
 }

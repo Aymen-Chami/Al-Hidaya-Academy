@@ -450,7 +450,7 @@
   top: 24%;
   left: 30%;
   width: 40%;
-  background: linear-gradient(145deg, #ff7a9a, var(--color-accent-strong));
+  background: linear-gradient(145deg, #ff7a9a, var(--color-pink-strong));
 }
 
 .hero-art__tile--orange {
@@ -499,7 +499,7 @@
   right: 4%;
   width: 10px;
   height: 10px;
-  background: var(--color-accent);
+  background: var(--color-pink);
 }
 
 .hero-art__dot--3 {
@@ -888,8 +888,8 @@ input[type="search"]::-webkit-search-cancel-button {
   --period-soft: var(--color-orange-soft);
 }
 [data-period="2"] {
-  --period-color: var(--color-accent);
-  --period-soft: var(--color-accent-soft);
+  --period-color: var(--color-pink);
+  --period-soft: var(--color-pink-soft);
 }
 [data-period="3"] {
   --period-color: var(--color-blue);
@@ -1180,7 +1180,7 @@ input[type="search"]::-webkit-search-cancel-button {
   fill: var(--color-amber);
 }
 .period-art__star--pink {
-  fill: var(--color-accent);
+  fill: var(--color-pink);
 }
 .period-art__star--blue {
   fill: #a9b2ff;
@@ -1813,7 +1813,7 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 .seat-meter--full {
-  --meter-color: var(--color-accent);
+  --meter-color: var(--color-danger);
 }
 .seat-meter--full .seat-meter__label {
   color: var(--color-danger);

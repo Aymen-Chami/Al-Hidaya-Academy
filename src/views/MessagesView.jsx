@@ -10,10 +10,10 @@ import { useAction, useResource } from "../lib/hooks";
 import { ROLE_LABELS } from "../auth/context";
 import { formatDateTime, formatHours, plural } from "../lib/domain";
 
-export default function MessagesView({ notify, onChanged }) {
+export default function MessagesView({ notify, onChanged, params }) {
   const { user } = useAuth();
   const principal = isPrincipal(user);
-  const [tab, setTab] = useState("mine");
+  const [tab, setTab] = useState(params.get("show") === "teachers" ? "teachers" : "mine");
   const [open, setOpen] = useState(null); // thread id, or "new"
   const back = () => {
     setOpen(null);

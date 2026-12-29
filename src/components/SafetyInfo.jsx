@@ -1,10 +1,11 @@
 // Emergency contacts, allergies and pickup. Parents fill it in per child; the teachers of that
 // child's classes and staff see it from the attendance page.
 import { useCallback, useState } from "react";
-import { HeartPulse, Phone, TriangleAlert } from "lucide-react";
+import { Pencil, Phone, TriangleAlert } from "lucide-react";
 import { safetyApi } from "../api/endpoints";
 import { useResource } from "../lib/hooks";
 import { formatDate, fullName } from "../lib/domain";
+import Disclosure from "./Disclosure";
 import { ActionButton, ErrorState, Field, LoadingState, Pill } from "./ui";
 
 const EMPTY = { allergies: "", contact1_name: "", contact1_phone: "", contact2_name: "", contact2_phone: "", pickup: "" };
@@ -17,33 +18,33 @@ export default function SafetyInfo({ student, run, busy }) {
   const s = info.data;
   const key = `safety-${student.id}`;
   return (
-    <section className="child-attendance" aria-label={`Safety information for ${student.first_name}`}>
-      <header className="child-attendance__head">
-        <h3 className="child-attendance__title">Safety information</h3>
-        {!s && <Pill tone="warning">Missing</Pill>}
-        {!editing && (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(true)}>
-            <HeartPulse size={15} aria-hidden="true" />
-            {s ? "Edit" : "Add"}
-          </button>
-        )}
-      </header>
-      {editing ? (
-        <SafetyForm
-          value={s ?? EMPTY}
-          busy={busy === key}
-          onCancel={() => setEditing(false)}
-          onSubmit={async (fields) => {
-            const ok = await run(key, async () => (await safetyApi.save(student.id, fields), true), { success: "Safety information saved.", after: info.reload });
-            if (ok) setEditing(false);
-          }}
-        />
-      ) : s ? (
-        <Details s={s} />
+    <Disclosure
+      title="Safety"
+      summary={!s ? <Pill tone="warning">Missing</Pill> : s.allergies ? <Pill tone="danger">Medical note</Pill> : <span className="muted">No allergies listed</span>}
+    >
+      {editing || !s ? (
+        <>
+          {!s && <p className="muted">Please add an emergency contact and any allergies, so teachers know what to do.</p>}
+          <SafetyForm
+            value={s ?? EMPTY}
+            busy={busy === key}
+            onCancel={s ? () => setEditing(false) : null}
+            onSubmit={async (fields) => {
+              const ok = await run(key, async () => (await safetyApi.save(student.id, fields), true), { success: "Safety information saved.", after: info.reload });
+              if (ok) setEditing(false);
+            }}
+          />
+        </>
       ) : (
-        <p className="muted">Please add an emergency contact and any allergies, so teachers know what to do.</p>
+        <>
+          <SafetyDetails s={s} />
+          <button type="button" className="btn btn--ghost btn--sm section-gap--sm" onClick={() => setEditing(true)}>
+            <Pencil size={15} aria-hidden="true" />
+            Edit
+          </button>
+        </>
       )}
-    </section>
+    </Disclosure>
   );
 }
 
@@ -78,15 +79,17 @@ function SafetyForm({ value, busy, onSubmit, onCancel }) {
         <ActionButton type="submit" className="btn btn--primary" busy={busy}>
           Save
         </ActionButton>
-        <button type="button" className="btn btn--ghost" onClick={onCancel}>
-          Cancel
-        </button>
+        {onCancel && (
+          <button type="button" className="btn btn--ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
     </form>
   );
 }
 
-function Details({ s }) {
+export function SafetyDetails({ s }) {
   return (
     <dl className="safety">
       <div className={s.allergies ? "safety__alert" : undefined}>
@@ -123,9 +126,7 @@ function Contact({ label, name, phone }) {
 }
 
 // The whole class, for teachers and staff.
-export function ClassSafety({ classId }) {
-  const fetcher = useCallback(() => safetyApi.classList(classId), [classId]);
-  const list = useResource(fetcher, { interval: 0 });
+export function ClassSafety({ list }) {
   return (
     <section className="panel section-gap" aria-labelledby="class-safety">
       <h2 id="class-safety" className="panel__title">
@@ -155,7 +156,7 @@ export function ClassSafety({ classId }) {
                     Parent: {c.parent.name} {c.parent.phone && <a href={`tel:${c.parent.phone}`}>{c.parent.phone}</a>}
                   </p>
                 )}
-                {c.safety ? <Details s={c.safety} /> : <p className="muted">Nothing added yet.</p>}
+                {c.safety ? <SafetyDetails s={c.safety} /> : <p className="muted">Nothing added yet.</p>}
               </div>
             </li>
           ))}

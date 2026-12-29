@@ -3,13 +3,13 @@
 // "Full sheet" is the students × dates grid the school used to keep in Excel. Every change saves
 // straight away.
 import { useCallback, useId, useState } from "react";
-import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Download, FileText, HeartPulse, Users } from "lucide-react";
-import { attendanceApi } from "../api/endpoints";
+import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Download, CheckCheck, FileText, HeartPulse, TriangleAlert, Users } from "lucide-react";
+import { attendanceApi, safetyApi } from "../api/endpoints";
 import { isAdmin, useAuth } from "../auth/context";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, periodLabel, plural, schoolQuarters, toDay } from "../lib/domain";
-import { ClassSafety } from "../components/SafetyInfo";
+import { ClassSafety, SafetyDetails } from "../components/SafetyInfo";
 import { cx } from "../lib/cx";
 
 const STATUSES = Object.keys(ATTENDANCE);
@@ -18,10 +18,9 @@ const VIEWS = [
   { value: "sheet", label: "Full sheet" },
 ];
 
-export default function AttendanceView({ notify }) {
+export default function AttendanceView({ notify, navigate, params }) {
   const { user } = useAuth();
   const [day, setDay] = useState(lastSunday);
-  const [open, setOpen] = useState(null); // the class being marked, or null for the list
   const [period, setPeriod] = useState("all");
   const [query, setQuery] = useState("");
   const [reporting, setReporting] = useState(false);
@@ -34,13 +33,17 @@ export default function AttendanceView({ notify }) {
     </Field>
   );
 
+  // The class being marked is part of the address (#/attendance?class=4), so Home can link
+  // straight to it and the phone's Back button returns to the list.
+  const openId = Number(params.get("class"));
+  const open = openId && classes.data?.find((c) => c.id === openId);
+  if (openId && classes.loading) return <LoadingState label="Loading the class…" />;
   if (open) {
     const back = () => {
-      setOpen(null);
+      navigate("attendance");
       classes.reload();
-      window.scrollTo({ top: 0 });
     };
-    return <ClassAttendance cls={open} day={day} dateField={dateField} onBack={back} notify={notify} />;
+    return <ClassAttendance key={openId} cls={open} day={day} dateField={dateField} onBack={back} notify={notify} />;
   }
 
   return (
@@ -63,10 +66,7 @@ export default function AttendanceView({ notify }) {
       <ClassList
         {...{ classes, day, dateField, period, setPeriod, query, setQuery }}
         emptyText={isAdmin(user) ? "Add a class first, then take attendance here." : "Once you have a class, you can take its attendance here."}
-        onOpen={(c) => {
-          setOpen(c);
-          window.scrollTo({ top: 0 });
-        }}
+        onOpen={(c) => navigate(`attendance?class=${c.id}`)}
       />
     </div>
   );
@@ -224,6 +224,8 @@ function Progress({ cls: { student_count: total, marked_count: marked } }) {
 function ClassAttendance({ cls, day, dateField, onBack, notify }) {
   const fetcher = useCallback(() => attendanceApi.sheet(cls.id), [cls.id]);
   const sheet = useResource(fetcher, { interval: 15000 });
+  const fetchSafety = useCallback(() => safetyApi.classList(cls.id), [cls.id]);
+  const safetyList = useResource(fetchSafety, { interval: 0 });
   const { run } = useAction(notify);
   const [view, setView] = useState("day");
   const [safety, setSafety] = useState(false);
@@ -250,26 +252,32 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
   };
 
   const students = sheet.data?.students ?? [];
+  const safetyOf = Object.fromEntries((safetyList.data ?? []).map((c) => [c.student_id, c.safety]));
   const props = { students, markOf, save, savingKeys: saving };
 
   return (
     <div className="page">
-      <div>
+      <div className="class-bar">
         <button type="button" className="btn btn--ghost btn--sm" onClick={onBack}>
           <ChevronLeft size={16} aria-hidden="true" />
           All classes
         </button>
+        <button type="button" className="btn btn--ghost btn--sm" aria-expanded={safety} onClick={() => setSafety((v) => !v)}>
+          <HeartPulse size={16} aria-hidden="true" />
+          Safety information
+        </button>
       </div>
-      <PageHeader eyebrow={periodLabel(cls.period)} icon={CalendarCheck} title={cls.name} description={`${cls.teacher?.label ?? "No teacher"} · Changes save right away`}
-        actions={
-          <button type="button" className="btn btn--ghost" aria-expanded={safety} onClick={() => setSafety((v) => !v)}>
-            <HeartPulse size={16} aria-hidden="true" />
-            Safety information
+      <PageHeader title={cls.name} description={`${periodLabel(cls.period)} · ${cls.teacher?.label ?? "No teacher"} · Changes save right away`} />
+      {safety && <ClassSafety list={safetyList} />}
+      {safetyList.error && !safetyList.data && !safety && (
+        <p className="notice notice--danger" role="alert">
+          Allergies couldn't be loaded, so none are shown below.{" "}
+          <button type="button" className="btn btn--link" onClick={safetyList.reload}>
+            Try again
           </button>
-        }
-      />
-      {safety && <ClassSafety classId={cls.id} />}
-      <div className="attendance-toolbar">
+        </p>
+      )}
+      <div className="attendance-toolbar attendance-toolbar--class">
         {dateField}
         <Segmented label="View" options={VIEWS} value={view} onChange={setView} />
       </div>
@@ -283,7 +291,7 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
           Students appear here as soon as they're signed up.
         </EmptyState>
       ) : view === "day" ? (
-        <DayView {...props} day={day} />
+        <DayView {...props} day={day} safetyOf={safetyOf} />
       ) : (
         <SheetView {...props} days={[...new Set([...sheet.data.records.map((r) => r.day), day])].sort()} />
       )}
@@ -291,8 +299,11 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
   );
 }
 
-function DayView({ students, markOf, save, savingKeys, day }) {
+function DayView({ students, markOf, save, savingKeys, day, safetyOf }) {
+  const [noteFor, setNoteFor] = useState(null); // the child whose medical note is open
   const unmarked = students.filter((s) => !markOf(s.student_id, day));
+  const markRest = (status) => save(day, unmarked.map((s) => ({ student_id: s.student_id, status })));
+  const everyone = unmarked.length === students.length;
   return (
     <section className="panel" aria-labelledby="attendance-day">
       <div className="attendance-day__head">
@@ -303,30 +314,46 @@ function DayView({ students, markOf, save, savingKeys, day }) {
           {students.length - unmarked.length} of {students.length} marked
         </p>
         {unmarked.length > 0 && (
-          <select
-            className="input input--sm attendance-day__rest"
-            aria-label="Mark everyone who isn't marked yet"
-            value=""
-            onChange={(e) => save(day, unmarked.map((s) => ({ student_id: s.student_id, status: e.target.value })))}
-          >
-            <option value="" disabled>
-              Mark the rest as…
-            </option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {ATTENDANCE[s].label}
+          <div className="attendance-day__rest">
+            <button type="button" className="btn btn--primary" onClick={() => markRest("on_time")}>
+              <CheckCheck size={18} aria-hidden="true" />
+              {everyone ? "Mark everyone on time" : `Mark the other ${unmarked.length} on time`}
+            </button>
+            <select className="input" aria-label="Mark everyone who isn't marked yet as something else" value="" onChange={(e) => markRest(e.target.value)}>
+              <option value="" disabled>
+                Or as…
               </option>
-            ))}
-          </select>
+              {STATUSES.filter((s) => s !== "on_time").map((s) => (
+                <option key={s} value={s}>
+                  {ATTENDANCE[s].label}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
       </div>
+      {everyone && <p className="attendance-hint">Mark everyone on time, then change only the children who were late or absent.</p>}
       <ul className="attendance-list">
         {students.map((s) => {
           const mark = markOf(s.student_id, day);
+          const safety = safetyOf[s.student_id];
+          const noteOpen = noteFor === s.student_id;
           return (
             <li key={s.student_id} className="attendance-row">
               <span className="attendance-row__name">
                 {fullName(s)} {s.enrollment_status === "pending" && <StatusPill status="pending" short />}
+                {safety?.allergies && (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn--danger attendance-row__alert"
+                    aria-expanded={noteOpen}
+                    aria-label={`Medical note for ${fullName(s)}`}
+                    title="Allergy or medical note"
+                    onClick={() => setNoteFor(noteOpen ? null : s.student_id)}
+                  >
+                    <TriangleAlert size={18} aria-hidden="true" />
+                  </button>
+                )}
               </span>
               <span className="attendance-marks" role="group" aria-label={`Attendance for ${fullName(s)}`}>
                 {STATUSES.map((status) => (
@@ -343,6 +370,11 @@ function DayView({ students, markOf, save, savingKeys, day }) {
                   </button>
                 ))}
               </span>
+              {noteOpen && safety && (
+                <div className="attendance-row__note">
+                  <SafetyDetails s={safety} />
+                </div>
+              )}
             </li>
           );
         })}

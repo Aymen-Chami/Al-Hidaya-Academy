@@ -108,7 +108,20 @@ without a refresh.
 - Teachers see children's names and statuses. For children in their own classes they also see safety
   information and the parent's name and phone, and nothing else about the family.
 
+### Menu and Home
+
+- Everyone starts on **Home**, which lists what needs attention and links to it (`src/views/HomeView.jsx`).
+- The menu has up to five sections per role (`menuFor` in `src/ClassSignupApp.jsx`). A section's pages are in
+  a second row. On phones the sections are a bar at the bottom of the screen.
+- **People and accounts** and **Import from Excel** are in the account menu. Parents have an **Ask a question** button.
+- Staff screens use denser spacing (`.app--compact` in `src/screens.css`). Long lists use `DataTable`.
+- Blue (from the logo) is for buttons, links and selection. Red is for warnings, deleting and waiting items.
+  The colors are tokens in `src/index.css`.
+
 ### Attendance
+
+- **Mark everyone on time** fills in every child who isn't marked yet; then change the exceptions. A red icon
+  beside a name opens that child's medical note.
 
 - Teachers see the classes they teach; Management and the Principal see every class.
 - The class list groups classes by period, filters by period, class or teacher, and shows how many
@@ -151,10 +164,10 @@ without a refresh.
 
 ### Import from Excel
 
-- Principal: **People → Import from Excel**. Reads the school's attendance workbook (a sheet per teacher, a
+- Principal: **Import from Excel** in the account menu. Reads the school's attendance workbook (a sheet per teacher, a
   table per period), shows what it found, then adds missing classes (as drafts), children and marks.
 - Existing marks are never changed, so importing twice is safe. Hidden rows are left out, and unclear
-  names are listed. Imported children are linked to a parent account under **People**.
+  names are listed. Imported children are linked to a parent account on the **People and accounts** page.
 
 ### Tuition
 
@@ -370,9 +383,8 @@ the session cookie is sent on every `/api` request without CORS, and the cookie 
 | `src/components/` | Shared UI: `ui.jsx`, `AddChildForm`, `PeriodArt` |
 
 **Routes** are hash-based: `#/` is the sign-up sheet, plus `#/children`, `#/schedule`,
-`#/teacher`, `#/attendance`, `#/manage`, `#/approvals`, `#/people` and `#/login`. `homeRouteFor()` decides where
-each role lands after logging in — staff on Classes, teachers on My classes, everyone else on the
-sign-up sheet.
+`#/teacher`, `#/attendance`, `#/manage`, `#/approvals`, `#/people` and `#/login`. Everyone who logs in lands on
+`#/home`, or on the page they first asked for.
 
 **No client-side business logic.** Views render what the server returned and surface the server's
 error message. A rule lives in exactly one place — the backend — so the UI can never disagree

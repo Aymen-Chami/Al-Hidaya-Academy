@@ -27,7 +27,7 @@ export default function ScheduleView({ navigate }) {
           icon={CalendarClock}
           title="No classes on the sheet yet."
           action={
-            <button type="button" className="btn btn--primary" onClick={() => navigate("")}>
+            <button type="button" className="btn btn--primary" onClick={() => navigate("signup-sheet")}>
               <ChevronLeft size={16} aria-hidden="true" />
               Back to sign-up
             </button>

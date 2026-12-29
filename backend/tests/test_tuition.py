@@ -172,6 +172,22 @@ async def test_reminders_repeat_every_two_days_from_the_due_date_until_paid(app,
     assert [await reminders_on(at, 2026, 10, d) for d in (13, 15, 17)] == [0, 0, 0]
 
 
+async def test_overdue_families_are_counted_for_the_principal_and_treasurer(app, at):
+    principal, fam = await start(app)
+    treasurer = await f.create_user(Role.TREASURER)
+
+    async def overdue(user):
+        async with await f.login(app, user) as c:
+            return (await c.get(f"{V1}/me/alerts")).json()["overdue"]
+
+    assert await overdue(principal) == 0  # billed, not due yet
+    at(2026, 11, 20)
+    assert [await overdue(u) for u in (principal, treasurer, fam)] == [1, 1, 0]
+    for charge in await charges_of(app, fam):
+        await pay(app, principal, charge, 5000)
+    assert await overdue(principal) == 0
+
+
 async def test_reminders_wait_for_the_morning_and_stop_when_turned_off(app, at):
     principal, _ = await start(app)
     assert await reminders_on(at, 2026, 10, 5, hour=14) == 0  # 7 am at the school

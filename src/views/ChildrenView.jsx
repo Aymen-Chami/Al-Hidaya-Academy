@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { ArrowRight, BookOpen, Check, Hourglass, Pencil, Trash2, Users, X } from "lucide-react";
 import { familyApi } from "../api/endpoints";
-import { ActionButton, ConfirmStrip, CrownBadge, AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, PeriodMedallion, StatusPill } from "../components/ui";
+import { ActionButton, ConfirmStrip, CrownBadge, AttendancePill, EmptyState, ErrorState, LoadingState, PageHeader, PeriodMedallion, Pill, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { ATTENDANCE, formatDate, formatDay, nextPriority, periodLabel } from "../lib/domain";
 import SafetyInfo from "../components/SafetyInfo";
+import Disclosure from "../components/Disclosure";
 import AddChildForm from "../components/AddChildForm";
 
 export default function ChildrenView({ notify, navigate }) {
@@ -25,9 +26,9 @@ export default function ChildrenView({ notify, navigate }) {
         eyebrow="Family"
         icon={Users}
         title="My children"
-        description="Each child's classes and where they stand. Requests stay pending until the Principal approves them — you'll get an email either way."
+        description="Open a line to see more. Class requests stay pending until the Principal approves them, and you'll get an email either way."
         actions={
-          <button type="button" className="btn btn--primary" onClick={() => navigate("")}>
+          <button type="button" className="btn btn--primary" onClick={() => navigate("signup-sheet")}>
             <BookOpen size={16} aria-hidden="true" />
             Sign-up sheet
           </button>
@@ -147,12 +148,13 @@ function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
       {!hasClasses ? (
         <div className="child-card__empty">
           <p>No classes yet.</p>
-          <button type="button" className="btn btn--link" onClick={() => navigate("")}>
+          <button type="button" className="btn btn--link" onClick={() => navigate("signup-sheet")}>
             Find a class
             <ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       ) : (
+        <Disclosure title="Classes" summary={<ClassesSummary student={s} />}>
         <ul className="child-rows">
           {s.enrollments.map((e) => (
             <li key={`e${e.id}`} className="child-row">
@@ -208,10 +210,26 @@ function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
             </li>
           ))}
         </ul>
+        </Disclosure>
       )}
-      <SafetyInfo student={s} run={run} busy={busy} />
       {attendance.length > 0 && <ChildAttendance records={attendance} />}
+      <SafetyInfo student={s} run={run} busy={busy} />
     </article>
+  );
+}
+
+// "Arabic Letters, Seerah Stories", plus anything still undecided.
+function ClassesSummary({ student: s }) {
+  const approved = s.enrollments.filter((e) => e.status === "approved");
+  const pending = s.enrollments.filter((e) => e.status === "pending").length;
+  const rejected = s.enrollments.filter((e) => e.status === "rejected").length;
+  return (
+    <>
+      {approved.length > 0 && <span className="muted">{approved.map((e) => e.class_name).join(", ")}</span>}
+      {pending > 0 && <Pill tone="warning">{pending} pending</Pill>}
+      {rejected > 0 && <Pill tone="danger">{rejected} not approved</Pill>}
+      {s.waitlist.length > 0 && <Pill>{s.waitlist.length} on a waitlist</Pill>}
+    </>
   );
 }
 
@@ -219,15 +237,9 @@ function ChildCard({ student: s, attendance, run, busy, reload, navigate }) {
 function ChildAttendance({ records }) {
   const [all, setAll] = useState(false);
   const shown = all ? records : records.slice(0, 5);
+  const counts = Object.keys(ATTENDANCE).map((status) => [status, records.filter((r) => r.status === status).length]);
   return (
-    <section className="child-attendance" aria-label="Attendance">
-      <header className="child-attendance__head">
-        <h3 className="child-attendance__title">Attendance</h3>
-        {Object.keys(ATTENDANCE).map((status) => {
-          const count = records.filter((r) => r.status === status).length;
-          return count > 0 && <AttendancePill key={status} status={status} count={count} />;
-        })}
-      </header>
+    <Disclosure title="Attendance" summary={counts.map(([status, n]) => n > 0 && <AttendancePill key={status} status={status} count={n} />)}>
       <ul className="child-attendance__list">
         {shown.map((r) => (
           <li key={`${r.day}-${r.period}-${r.class_name}`}>
@@ -242,6 +254,6 @@ function ChildAttendance({ records }) {
           {all ? "Show fewer" : `Show all ${records.length}`}
         </button>
       )}
-    </section>
+    </Disclosure>
   );
 }
