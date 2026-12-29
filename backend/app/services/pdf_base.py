@@ -1,11 +1,13 @@
-"""Shared look of the generated PDFs: embedded fonts (Latin + Arabic), headings, page numbers."""
+"""Shared look of the generated PDFs: logo, embedded fonts (Latin + Arabic), headings, page numbers."""
 
 from pathlib import Path
 
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 
-FONTS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+FONTS = ASSETS / "fonts"
+LOGO = ASSETS / "logo.png"  # same image as src/assets/crest.png
 HEADINGS = FontFace(emphasis="BOLD", fill_color=(230, 233, 252))
 
 
@@ -20,6 +22,8 @@ class SchoolPDF(FPDF):
         self.set_title(title)
         self.set_draw_color(205)
         self.add_page()
+        logo = self.image(LOGO, x=self.l_margin, y=self.t_margin - 3, w=48, alt_text="Al Hidayah Academy")
+        self.set_y(self.t_margin + logo.rendered_height)
 
     def footer(self) -> None:
         self.set_y(-12)

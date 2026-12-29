@@ -63,8 +63,8 @@ def render_enrollment_pdf(report: dict, now: datetime) -> bytes:
             for cells in (headings, *rows):
                 t.row(cells)
 
-    line("Al Hidayah Academy", 18, bold=True)
-    line("Sunday School enrollment", 12)
+    line("Sunday School", 11, gray=90)
+    line("Enrollment", 18, bold=True)
     line(
         f"Saved {now:%B %d, %Y} (UTC). {report['student_count']} students enrolled, "
         f"{report['enrollment_count']} class places, {len(report['classes'])} classes.",

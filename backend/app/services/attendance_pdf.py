@@ -40,7 +40,7 @@ def _span(start: date, end: date) -> str:
 def render_attendance_pdf(classes: list[dict], *, start: date, end: date, quarter: int | None) -> bytes:
     title = f"{QUARTERS[quarter]} Attendance" if quarter else "Attendance Report"
     pdf = SchoolPDF(title, landscape=True)
-    pdf.line_of_text("Al Hidayah Academy Sunday School", 11, gray=90)
+    pdf.line_of_text("Sunday School", 11, gray=90)
     pdf.line_of_text(title, 18, bold=True)
     pdf.line_of_text(_span(start, end), 10)
     pdf.ln(1)
