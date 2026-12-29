@@ -160,7 +160,12 @@ without a refresh.
 
 ### Announcements
 
-- Management and the Principal post to families, staff or everyone. Each is shown in the app and emailed.
+- Management and the Principal post to families, staff, everyone, or the families of one class. Teachers post
+  to the families of classes they teach. Each is shown in the app and emailed once.
+- The author, Management or the Principal can correct or remove one. That changes the app only; nothing is
+  emailed again. The old text is kept in the audit log.
+- Class announcements reach families with an approved child in that class, and stop showing to families and
+  teachers after the yearly reset.
 
 ### Import from Excel
 
@@ -631,7 +636,7 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
-90 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
+91 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
 enrolments with status, and waitlist positions computed with a window function.
 
 ### Who may call what
@@ -660,7 +665,8 @@ enrolments with status, and waitlist positions computed with a window function.
 | `GET/PUT /safety/students/{id}` | – | own | own | own + children they teach (read) | ✓ | ✓ |
 | `GET /safety/classes/{id}` | – | – | – | own | ✓ | ✓ |
 | `GET /announcements` | – | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `POST /announcements`, `/admin/unlinked-students`, `/admin/students/{id}/link` | – | – | – | – | ✓ | ✓ |
+| `POST/PUT/DELETE /announcements*`, `GET /announcements/audiences` | – | – | – | own classes, own posts | ✓ | ✓ |
+| `/admin/unlinked-students`, `/admin/students/{id}/link` | – | – | – | – | ✓ | ✓ |
 
 ### Error codes
 
