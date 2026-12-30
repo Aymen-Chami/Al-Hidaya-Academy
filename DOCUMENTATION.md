@@ -171,6 +171,10 @@ without a refresh.
 
 - Management and the Principal set the first and last day of school and add No class, Exam and Event dates.
   Every Sunday in between is a class day, except on No class dates.
+- On a **No class** day nobody can take attendance (marks already saved can be cleared), no newsletter is
+  needed, parents can't report an absence, and absences reported before are left alone.
+- A new date can also be posted as an announcement to families and staff (**Tell parents and staff**).
+  Changing or removing a date later emails nobody.
 - It shows one month at a time: a grid with holidays, exams, events and class days in color, and a list beside it.
 - **Anyone can read the calendar.** It can be downloaded, or subscribed to at `/api/v1/calendar.ics`.
 

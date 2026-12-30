@@ -11,6 +11,7 @@ from app.models import absence_reports_t, attendance_t, enrollments_t
 from app.models.enums import ACTIVE_STATUSES, AttendanceStatus
 from app.services.engine import queries as q
 from app.services.engine.tx import Actor, EngineTx
+from app.services.queries.community import covers_day_off, day_off
 
 DAYS_AHEAD = 180
 
@@ -21,6 +22,8 @@ async def report(tx: EngineTx, actor: Actor, student_id: int, day: date, note: s
     today = clock.school_today()
     if not today <= day <= today + timedelta(days=DAYS_AHEAD):
         raise DomainError("INVALID_DAY", "Choose today or a day in the next few months.", status_code=422)
+    if off := await day_off(tx.session, day):
+        raise DomainError("NO_CLASS", f"There's no class that day ({off}).", status_code=422)
     values = {"note": note, "reported_by": actor.id, "applied_at": None, "created_at": clock.utcnow()}
     stmt = pg_insert(absence_reports_t).values(student_id=student_id, day=day, **values)
     await tx.session.execute(stmt.on_conflict_do_update(index_elements=["student_id", "day"], set_=values))
@@ -41,11 +44,15 @@ async def cancel(tx: EngineTx, actor: Actor, report_id: int) -> None:
 
 async def apply_reports(tx: EngineTx) -> None:
     """On the day, marks the child Other with the parent's reason in every class, unless the teacher has
-    marked them already. Done once, so a teacher can change or clear the mark."""
+    marked them already. Done once, so a teacher can change or clear the mark. Days off are left alone."""
     now, today = clock.utcnow(), clock.school_today()
     due = (
         await tx.session.execute(
-            select(absence_reports_t).where(absence_reports_t.c.day <= today, absence_reports_t.c.applied_at.is_(None))
+            select(absence_reports_t).where(
+                absence_reports_t.c.day <= today,
+                absence_reports_t.c.applied_at.is_(None),
+                ~covers_day_off(absence_reports_t.c.day),
+            )
         )
     ).all()
     for r in due:

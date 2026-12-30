@@ -126,6 +126,52 @@ async def test_class_sundays_skip_the_days_without_class(app, at):
         assert len((await visitor.get(f"{V1}/calendar")).json()["class_days"]) == 4
 
 
+async def test_a_day_off_stops_attendance_newsletters_and_absences(app, at):
+    principal, fam, (kid,), [(cls, teacher)] = await school()
+    at(2026, 10, 2)
+    async with await f.login(app, fam) as c:
+        body = {"student_id": kid, "day": SUNDAYS[1], "note": "Travel"}
+        assert (await c.post(f"{V1}/me/absences", json=body)).is_success
+    async with await f.login(app, principal) as c:
+        await c.put(f"{V1}/calendar/dates", json={"first_day": "2026-10-01", "last_day": "2026-10-31"})
+        assert len((await c.get(f"{V1}/absences")).json()) == 1
+        event = {"kind": "no_class", "title": "Fall break", "first_day": "2026-10-10", "last_day": "2026-10-12"}
+        assert (await c.post(f"{V1}/calendar/events", json={**event, "announce": True})).status_code == 201
+        assert (await c.get(f"{V1}/absences")).json() == []
+        [post] = (await c.get(f"{V1}/announcements")).json()
+        assert post["title"] == "No class: Fall break"
+        assert post["body"] == (
+            "There is no class from Saturday, October 10, 2026 to Monday, October 12, 2026. "
+            "The next class is on Sunday, October 18, 2026."
+        )
+    assert {m["to_email"] for m in await f.outbox("announcement")} == {fam.email, teacher.email, principal.email}
+
+    at(2026, 10, 11)
+    await run_scheduled()
+    assert await marks() == []  # the reported absence isn't marked
+    async with await f.login(app, fam) as c:
+        r = await c.post(f"{V1}/me/absences", json=body)
+        assert r.json()["error"]["code"] == "NO_CLASS"
+    async with await f.login(app, teacher) as c:
+        url = f"{V1}/attendance/classes/{cls}/days/{SUNDAYS[1]}"
+        r = await c.put(url, json={"marks": [{"student_id": kid, "status": "absent"}]})
+        assert r.json()["error"]["code"] == "NO_CLASS" and "Fall break" in r.json()["error"]["message"]
+        assert (await c.put(url, json={"marks": [{"student_id": kid, "status": None}]})).status_code == 204
+
+
+async def test_school_closed_after_marks_were_saved_owes_no_newsletter(app, at):
+    principal, _, (kid,), [(cls, teacher)] = await school()
+    at(2026, 10, 4)
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{kid}": "on_time"})
+    async with await f.login(app, teacher) as c:
+        assert (await c.get(f"{V1}/me/alerts")).json()["newsletters"] == 1
+        async with await f.login(app, principal) as p:
+            event = {"kind": "no_class", "title": "Snow", "first_day": SUNDAYS[0], "last_day": SUNDAYS[0]}
+            assert (await p.post(f"{V1}/calendar/events", json=event)).status_code == 201
+        assert (await c.get(f"{V1}/me/alerts")).json()["newsletters"] == 0
+    assert await f.outbox("announcement") == []  # only when asked
+
+
 def test_calendar_text_is_escaped_and_folded():
     day = date(2026, 10, 4)
     entry = {

@@ -11,6 +11,7 @@ from app.models import attendance_t, classes_t, enrollments_t, students_t, users
 from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES, AttendanceStatus
 from app.services.engine import queries as q
 from app.services.engine.tx import Actor, EngineTx, first_time
+from app.services.queries.community import day_off
 
 ALERT_AFTER = timedelta(minutes=15)
 
@@ -35,6 +36,11 @@ async def save_marks(
     # One day of slack: the school's "today" can be ahead of UTC.
     if day > clock.utcnow().date() + timedelta(days=1):
         raise DomainError("FUTURE_DATE", "Attendance can't be taken for a future date.", status_code=422)
+
+    if any(marks.values()) and (off := await day_off(tx.session, day)):  # clearing a mark is still fine
+        raise DomainError(
+            "NO_CLASS", f'The calendar says there\'s no class on {day:%B} {day.day} ("{off}").', status_code=422
+        )
 
     enrolled = set(
         (

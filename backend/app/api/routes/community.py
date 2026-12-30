@@ -8,7 +8,7 @@ from app.api.deps import AdminUser, CanTeachUser, CurrentUser, SessionDep, actor
 from app.core import clock
 from app.core.errors import not_found
 from app.models import homework_done_t, school_events_t, school_info_t
-from app.models.enums import ADMIN_ROLES
+from app.models.enums import ADMIN_ROLES, Audience
 from app.schemas.communication import CreatedOut
 from app.schemas.community import (
     AbsenceIn,
@@ -18,6 +18,7 @@ from app.schemas.community import (
     EventIn,
     HomeworkIn,
     HomeworkOut,
+    NewEventIn,
     NewSheetIn,
     SchoolDatesIn,
     SheetIn,
@@ -25,7 +26,7 @@ from app.schemas.community import (
     SignupIn,
 )
 from app.services.calendar_ics import render_ics
-from app.services.engine import absences, events
+from app.services.engine import absences, announcements, events
 from app.services.engine.tx import engine_tx
 from app.services.queries import community
 
@@ -92,11 +93,15 @@ async def save_school_dates(body: SchoolDatesIn, user: AdminUser) -> None:
 
 
 @router.post("/calendar/events", status_code=status.HTTP_201_CREATED)
-async def add_event(body: EventIn, user: AdminUser) -> CreatedOut:
+async def add_event(body: NewEventIn, user: AdminUser) -> CreatedOut:
     async with engine_tx() as tx:
-        stmt = insert(school_events_t).values(**body.model_dump(), updated_at=clock.utcnow())
+        values = body.model_dump(exclude={"announce"})
+        stmt = insert(school_events_t).values(**values, updated_at=clock.utcnow())
         event_id = (await tx.session.execute(stmt.returning(school_events_t.c.id))).scalar_one()
         tx.audit(actor(user), "calendar.event_added", "event", event_id, title=body.title)
+        if body.announce:
+            text = community.event_announcement(values, await community.calendar(tx.session))
+            await announcements.post(tx, actor(user), **text, audience=Audience.EVERYONE, class_id=None)
     return CreatedOut(id=event_id)
 
 

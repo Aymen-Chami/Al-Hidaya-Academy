@@ -9,6 +9,7 @@ import Insights from "../components/Insights";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
+import { useDayOff } from "../lib/daysOff";
 import { useReports } from "../lib/reports";
 import { formatDate, formatDay, formatDays, fullName, lastSunday, periodLabel, plural, toDay, usd } from "../lib/domain";
 
@@ -219,6 +220,7 @@ function AdminHome({ user, navigate, alerts }) {
 function SundayAttendance({ classes, day, navigate }) {
   const withStudents = (classes.data ?? []).filter((c) => c.student_count > 0);
   const left = withStudents.filter((c) => c.marked_count < c.student_count);
+  const off = useDayOff(day);
   return (
     <section className="panel" aria-labelledby="sunday-title">
       <div className="home-head">
@@ -229,7 +231,11 @@ function SundayAttendance({ classes, day, navigate }) {
           See all
         </button>
       </div>
-      {!classes.data ? (
+      {off ? (
+        <p className="section-gap--sm">
+          There was no class on {formatDay(day, { month: "long", day: "numeric" })}: {off.title}.
+        </p>
+      ) : !classes.data ? (
         <p className="muted section-gap--sm">{classes.error ? "Couldn't load attendance." : "Loading…"}</p>
       ) : withStudents.length === 0 ? (
         <p className="muted section-gap--sm">No classes with students yet.</p>
@@ -270,6 +276,7 @@ function SundayAttendance({ classes, day, navigate }) {
 function TeacherHome({ navigate, alerts }) {
   const day = lastSunday();
   const classes = useClassesOn(day);
+  const off = useDayOff(day);
   if (classes.loading) return <LoadingState label="Loading your classes…" />;
   if (!classes.data) return <ErrorState error={classes.error} onRetry={classes.reload} />;
   const tasks = [
@@ -295,7 +302,7 @@ function TeacherHome({ navigate, alerts }) {
           />
         ) : (
           <>
-            <p className="muted">Attendance for {dayName(day)}</p>
+            <p className="muted">{off ? `No class ${dayName(day)}: ${off.title}` : `Attendance for ${dayName(day)}`}</p>
             <ul className="rows">
               {classes.data.map((c) => {
                 const done = c.student_count > 0 && c.marked_count >= c.student_count;
@@ -310,6 +317,8 @@ function TeacherHome({ navigate, alerts }) {
                     </div>
                     {c.student_count === 0 ? (
                       <Pill>No students yet</Pill>
+                    ) : off ? (
+                      <Pill tone="danger">No class</Pill>
                     ) : (
                       <button type="button" className={cx("btn", done ? "btn--ghost" : "btn--primary")} onClick={() => navigate(`attendance?class=${c.id}`)} aria-label={`${done ? "Review" : "Take"} attendance for ${c.name}`}>
                         <CalendarCheck size={16} aria-hidden="true" />

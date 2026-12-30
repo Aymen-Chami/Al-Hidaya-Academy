@@ -7,12 +7,14 @@ from app.models import attendance_t, classes_t, enrollments_t, newsletters_t, st
 from app.models.enums import ACTIVE_STATUSES, AttendanceStatus
 from app.models.user import teacher_label
 from app.services.queries.common import seat_counts, teacher_ref
+from app.services.queries.community import day_off
 
 
 async def newsletter_status(session: AsyncSession, sunday: date, *, teacher_id: int | None) -> list[dict]:
     """Every class (or one teacher's) with its newsletter for that Sunday, and whether it's missing.
 
-    School was open that Sunday if any attendance was taken, so holidays never count as missing. A
+    School was open that Sunday if any attendance was taken, so holidays never count as missing, nor
+    does a day the calendar marks "No class". A
     class marked "Other" throughout didn't meet, so it owes nothing either."""
     met = attendance_t.c.status != AttendanceStatus.OTHER
     by_class = {
@@ -23,7 +25,7 @@ async def newsletter_status(session: AsyncSession, sunday: date, *, teacher_id: 
             .group_by(attendance_t.c.class_id)
         )
     }
-    school_open = any(by_class.values())
+    school_open = any(by_class.values()) and await day_off(session, sunday) is None
     seats = seat_counts()
     stmt = (
         select(

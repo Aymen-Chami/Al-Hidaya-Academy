@@ -57,7 +57,7 @@ export default function CalendarView({ notify }) {
         <EventForm
           busy={busy === "add"}
           onSubmit={async (fields) => {
-            if (await run("add", () => calendarApi.add(fields), { success: "Added.", after: cal.reload })) setAdding(false);
+            if (await run("add", () => calendarApi.add(fields), { success: fields.announce ? "Added, and the email is on its way." : "Added.", after: cal.reload })) setAdding(false);
           }}
         />
       )}
@@ -180,7 +180,7 @@ function CalendarRow({ entry: e, admin, run, busy, reload }) {
         <div className="rows__form">
           <ConfirmStrip
             title={`Remove ${e.title}?`}
-            body={e.kind === "no_class" ? "Class days return to these dates." : "It disappears from the calendar for everyone."}
+            body={e.kind === "no_class" ? "Class days return to these dates. Nobody is emailed, so post an announcement if parents were told." : "It disappears from the calendar for everyone."}
             confirmLabel="Remove"
             busy={busy === e.key}
             onCancel={() => setMode(null)}
@@ -199,10 +199,12 @@ function EventForm({ saved, busy, onSubmit, onCancel }) {
     first_day: saved?.first_day ?? "",
     last_day: saved && saved.last_day !== saved.first_day ? saved.last_day : "",
     details: saved?.details ?? "",
+    ...(!saved && { announce: false }),
   }));
+  const over = Boolean(f.first_day) && (f.last_day || f.first_day) < toDay(new Date());
   const bind = (key) => ({ value: f[key], onChange: (e) => setF((x) => ({ ...x, [key]: e.target.value })) });
   return (
-    <form className={cx("stack", !saved && "panel section-gap")} onSubmit={(e) => (e.preventDefault(), onSubmit({ ...f, title: f.title.trim(), last_day: f.last_day || f.first_day }))}>
+    <form className={cx("stack", !saved && "panel section-gap")} onSubmit={(e) => (e.preventDefault(), onSubmit({ ...f, title: f.title.trim(), last_day: f.last_day || f.first_day, ...(!saved && { announce: f.announce && !over }) }))}>
       <div className="form-grid form-grid--even">
         <Field label="Type">
           <select className="input" {...bind("kind")}>
@@ -226,6 +228,15 @@ function EventForm({ saved, busy, onSubmit, onCancel }) {
       <Field label="Details" optional hint="Anyone can read the calendar, without logging in.">
         <textarea className="input" rows={2} maxLength={1000} {...bind("details")} />
       </Field>
+      {!saved && !over && (
+        <label className="check">
+          <input type="checkbox" checked={f.announce} onChange={(e) => setF((x) => ({ ...x, announce: e.target.checked }))} />
+          <span>
+            Tell parents and staff
+            <span className="table__sub">Posts an announcement and emails it right away.</span>
+          </span>
+        </label>
+      )}
       <div className="inline-form">
         <ActionButton type="submit" className="btn btn--primary" busy={busy} disabled={!f.title.trim() || !f.first_day}>
           {saved ? "Save" : "Add"}

@@ -51,6 +51,10 @@ class EventIn(_Days):
     details: Details = ""
 
 
+class NewEventIn(EventIn):
+    announce: bool = False  # also post it as an announcement, which emails families and staff
+
+
 class EventOut(EventIn):
     id: int
 

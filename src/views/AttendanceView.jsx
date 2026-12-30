@@ -11,6 +11,7 @@ import { useAction, useResource } from "../lib/hooks";
 import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, periodLabel, plural, schoolQuarters, toDay } from "../lib/domain";
 import { ClassSafety, SafetyDetails } from "../components/SafetyInfo";
 import { cx } from "../lib/cx";
+import { useDayOff } from "../lib/daysOff";
 
 const STATUSES = Object.keys(ATTENDANCE);
 const REASON_HINT = "Reason: sick, travel, snow…";
@@ -27,11 +28,22 @@ export default function AttendanceView({ notify, navigate, params }) {
   const [reporting, setReporting] = useState(false);
   const fetcher = useCallback(() => attendanceApi.classes(day), [day]);
   const classes = useResource(fetcher, { interval: 15000 });
+  const off = useDayOff(day);
 
   const dateField = (
     <Field label="Date">
       <input className="input" type="date" value={day} max={toDay(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} />
     </Field>
+  );
+  const marked = (classes.data ?? []).some((c) => c.marked_count > 0);
+  const offNotice = off && (
+    <p className="notice">
+      <CalendarX size={18} aria-hidden="true" />
+      <span>
+        No class on {formatDay(day, { weekday: "long", month: "long", day: "numeric" })}: {off.title}.{" "}
+        {marked ? "Some marks were saved for this day. You can clear them, but not add more." : isAdmin(user) ? "To take attendance anyway, change the date on the Calendar page." : "There's no attendance to take."}
+      </span>
+    </p>
   );
 
   // The class being marked is part of the address (#/attendance?class=4), so Home can link
@@ -44,7 +56,7 @@ export default function AttendanceView({ notify, navigate, params }) {
       navigate("attendance");
       classes.reload();
     };
-    return <ClassAttendance key={openId} cls={open} day={day} dateField={dateField} onBack={back} notify={notify} />;
+    return <ClassAttendance key={openId} cls={open} day={day} dateField={dateField} offNotice={offNotice} onBack={back} notify={notify} />;
   }
 
   return (
@@ -65,7 +77,7 @@ export default function AttendanceView({ notify, navigate, params }) {
       />
       {reporting && <ReportPanel classes={classes.data ?? []} day={day} notify={notify} onClose={() => setReporting(false)} />}
       <ClassList
-        {...{ classes, day, dateField, period, setPeriod, query, setQuery }}
+        {...{ classes, day, dateField, offNotice, closed: Boolean(off) && !marked, period, setPeriod, query, setQuery }}
         emptyText={isAdmin(user) ? "Add a class first, then take attendance here." : "Once you have a class, you can take its attendance here."}
         onOpen={(c) => navigate(`attendance?class=${c.id}`)}
       />
@@ -144,7 +156,7 @@ function ReportPanel({ classes, day, notify, onClose }) {
 }
 
 // Every class this person can mark, grouped by period, with how far along each one is.
-function ClassList({ classes, day, dateField, period, setPeriod, query, setQuery, emptyText, onOpen }) {
+function ClassList({ classes, day, dateField, offNotice, closed, period, setPeriod, query, setQuery, emptyText, onOpen }) {
   const searchId = useId();
   const all = classes.data ?? [];
   const q = query.trim().toLowerCase();
@@ -155,12 +167,21 @@ function ClassList({ classes, day, dateField, period, setPeriod, query, setQuery
   const withStudents = all.filter((c) => c.student_count > 0);
   const done = withStudents.filter((c) => c.marked_count >= c.student_count).length;
 
+  if (closed) {
+    return (
+      <>
+        <div className="attendance-toolbar">{dateField}</div>
+        {offNotice}
+      </>
+    );
+  }
   return (
     <>
       <div className="attendance-toolbar">
         {dateField}
         {all.length > 1 && <SearchField id={searchId} query={query} setQuery={setQuery} label="Find a class" placeholder="Class or teacher" />}
       </div>
+      {offNotice}
       {periods.length > 1 && (
         <div className="attendance-periods">
           <Segmented
@@ -222,7 +243,7 @@ function Progress({ cls: { student_count: total, marked_count: marked } }) {
   return <span className={`status-pill status-pill--${tone}`}>{text}</span>;
 }
 
-function ClassAttendance({ cls, day, dateField, onBack, notify }) {
+function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify }) {
   const fetcher = useCallback(() => attendanceApi.sheet(cls.id), [cls.id]);
   const sheet = useResource(fetcher, { interval: 15000 });
   const fetchSafety = useCallback(() => safetyApi.classList(cls.id), [cls.id]);
@@ -294,6 +315,7 @@ function ClassAttendance({ cls, day, dateField, onBack, notify }) {
         {dateField}
         <Segmented label="View" options={VIEWS} value={view} onChange={setView} />
       </div>
+      {offNotice}
 
       {sheet.loading ? (
         <LoadingState label="Loading the class…" />

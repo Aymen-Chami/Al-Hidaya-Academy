@@ -4,6 +4,7 @@ import { CalendarX, Newspaper } from "lucide-react";
 import { newsletterApi } from "../api/endpoints";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
+import { useDayOff } from "../lib/daysOff";
 import { formatDate, formatDay, lastSunday, periodLabel, plural, toDay } from "../lib/domain";
 
 // The 20 most recent Sundays, newest first.
@@ -17,6 +18,7 @@ export default function NewsletterView({ notify, onChanged }) {
   const [sunday, setSunday] = useState(sundays[0]);
   const fetcher = useCallback(() => newsletterApi.classes(sunday), [sunday]);
   const classes = useResource(fetcher, { interval: 60000 });
+  const off = useDayOff(sunday);
   const missing = (classes.data ?? []).filter((c) => c.missing).length;
   return (
     <div className="page">
@@ -40,6 +42,7 @@ export default function NewsletterView({ notify, onChanged }) {
         </EmptyState>
       ) : (
         <>
+          {off && <p className="notice">There was no class this Sunday ({off.title}), so no newsletter is needed.</p>}
           {missing > 0 && <p className="notice">{plural(missing, "newsletter")} still needed for this Sunday.</p>}
           <div className="stack">
             {classes.data.map((c) => (

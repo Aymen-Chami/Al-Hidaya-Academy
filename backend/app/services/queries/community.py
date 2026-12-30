@@ -53,7 +53,11 @@ async def coming_absences(session: AsyncSession, *, teacher_id: int | None) -> l
         .join(students_t, students_t.c.id == r.c.student_id)
         .join(enrollments_t, enrollments_t.c.student_id == students_t.c.id)
         .join(classes_t, classes_t.c.id == enrollments_t.c.class_id)
-        .where(r.c.day >= clock.school_today(), enrollments_t.c.status.in_(ACTIVE_STATUSES))
+        .where(
+            r.c.day >= clock.school_today(),
+            enrollments_t.c.status.in_(ACTIVE_STATUSES),
+            ~covers_day_off(r.c.day),
+        )
         .group_by(r.c.id, students_t.c.id)
         .order_by(r.c.day, students_t.c.last_name, students_t.c.first_name)
     )
@@ -74,6 +78,20 @@ async def calendar(session: AsyncSession) -> dict:
     }
 
 
+def covers_day_off(day):
+    """A condition: `day` (a date, or a column to match against) is marked "No class" in the calendar."""
+    e = school_events_t.c
+    off = select(e.id).where(e.kind == EventKind.NO_CLASS, e.first_day <= day, e.last_day >= day)
+    return off.exists()
+
+
+async def day_off(session: AsyncSession, day: date) -> str | None:
+    """What the calendar calls this day when there's no class, such as "Winter break"."""
+    e = school_events_t.c
+    stmt = select(e.title).where(e.kind == EventKind.NO_CLASS, e.first_day <= day, e.last_day >= day)
+    return (await session.execute(stmt.order_by(e.id).limit(1))).scalar_one_or_none()
+
+
 def class_sundays(cal: dict) -> list[date]:
     """Sundays between the first and last day of school, without the ones marked "no class"."""
     if not cal["first_day"] or not cal["last_day"]:
@@ -86,6 +104,25 @@ def class_sundays(cal: dict) -> list[date]:
             out.append(day)
         day += timedelta(days=7)
     return out
+
+
+def _long(day: date) -> str:
+    return f"{day:%A, %B} {day.day}, {day.year}"
+
+
+def event_announcement(event: dict, cal: dict) -> dict[str, str]:
+    """The announcement for a new calendar date. `cal` already has it, so the next class day is right."""
+    label = {EventKind.NO_CLASS: "No class: ", EventKind.EXAM: "Exam: ", EventKind.EVENT: ""}[event["kind"]]
+    first, last = event["first_day"], event["last_day"]
+    when = f"on {_long(first)}" if first == last else f"from {_long(first)} to {_long(last)}"
+    if event["kind"] == EventKind.NO_CLASS:
+        lines = [f"There is no class {when}."]
+        if back := next((d for d in class_sundays(cal) if d > last), None):
+            lines.append(f"The next class is on {_long(back)}.")
+    else:
+        lines = [f"This is {when}."]
+    body = " ".join(lines) + (f"\n\n{event['details']}" if event["details"] else "")
+    return {"title": f"{label}{event['title']}"[:120], "body": body}
 
 
 async def homework(session: AsyncSession, family_id: int) -> list[dict]:
