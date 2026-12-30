@@ -12,7 +12,8 @@ HEADINGS = FontFace(emphasis="BOLD", fill_color=(230, 233, 252))
 
 
 class SchoolPDF(FPDF):
-    def __init__(self, title: str, *, landscape: bool = False) -> None:
+    def __init__(self, title: str, *, landscape: bool = False, blank: bool = False) -> None:
+        """`blank` leaves the first page empty, for a document with its own heading."""
         super().__init__(orientation="landscape" if landscape else "portrait", format="Letter")
         self.add_font("DejaVu", fname=FONTS / "DejaVuSans.ttf")
         self.add_font("DejaVu", style="B", fname=FONTS / "DejaVuSans-Bold.ttf")
@@ -22,6 +23,8 @@ class SchoolPDF(FPDF):
         self.set_title(title)
         self.set_draw_color(205)
         self.add_page()
+        if blank:
+            return
         logo = self.image(LOGO, x=self.l_margin, y=self.t_margin - 3, w=48, alt_text="Al Hidayah Academy")
         self.set_y(self.t_margin + logo.rendered_height)
 

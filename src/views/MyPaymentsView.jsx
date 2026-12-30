@@ -11,8 +11,8 @@ export default function MyPaymentsView({ notify }) {
   const { run, busy } = useAction(notify);
   if (mine.loading) return <LoadingState label="Loading your payments…" />;
   if (!mine.data) return <ErrorState error={mine.error} onRetry={mine.reload} />;
-  const { charges, instructions } = mine.data;
-  const years = [...new Set(charges.flatMap((c) => c.payments.map((p) => p.paid_on.slice(0, 4))))].sort().reverse();
+  const { charges, instructions, receipt_address: address } = mine.data;
+  const years = [...new Set(charges.filter((c) => c.balance_cents <= 0).flatMap((c) => c.payments.map((p) => p.paid_on.slice(0, 4))))].sort().reverse();
   const owed = charges.reduce((sum, c) => sum + c.balance_cents, 0);
 
   return (
@@ -44,9 +44,10 @@ export default function MyPaymentsView({ notify }) {
           {years.length > 0 && (
             <section className="panel section-gap" aria-labelledby="receipts-title">
               <h2 id="receipts-title" className="panel__title">
-                Yearly receipt
+                Receipts
               </h2>
-              <p className="muted">Everything the school recorded as paid in one calendar year, in one PDF.</p>
+              <p className="muted">For your records or an expense claim. Each bill paid in full has its receipt above, or get a whole calendar year in one PDF.</p>
+              <ReceiptAddress key={address} saved={address} busy={busy === "address"} onSave={(text) => run("address", () => tuitionApi.saveReceiptAddress(text), { success: text ? "Your address will be on your receipts." : "Address removed.", after: mine.reload })} />
               <div className="inline-form">
                 {years.map((year) => (
                   <ActionButton key={year} className="btn btn--ghost" busy={busy === `year-${year}`} onClick={() => run(`year-${year}`, () => tuitionApi.receipt({ year }), { success: "The receipt was downloaded." })}>
@@ -63,6 +64,22 @@ export default function MyPaymentsView({ notify }) {
   );
 }
 
+function ReceiptAddress({ saved, busy, onSave }) {
+  const [text, setText] = useState(saved);
+  return (
+    <form className="section-gap--sm" onSubmit={(e) => (e.preventDefault(), onSave(text.trim()))}>
+      <Field label="Your home address" optional hint="Printed on your receipts only. Some companies ask for it.">
+        <textarea className="input" rows={2} maxLength={300} autoComplete="street-address" value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <div className="inline-form">
+        <ActionButton type="submit" className="btn btn--ghost btn--sm" busy={busy} disabled={text.trim() === saved}>
+          Save address
+        </ActionButton>
+      </div>
+    </form>
+  );
+}
+
 function Charge({ charge: c, run, busy, reload }) {
   const [telling, setTelling] = useState(false);
   const key = `notice-${c.id}`;
@@ -76,11 +93,14 @@ function Charge({ charge: c, run, busy, reload }) {
         {c.payments.map((p) => (
           <p key={p.id} className="payment-line">
             Paid {usd(p.amount_cents)} by {PAYMENT_METHODS[p.method]} on {formatDay(p.paid_on)}
-            <button type="button" className="btn btn--link" onClick={() => run(`receipt-${p.id}`, () => tuitionApi.receipt({ payment_id: p.id }), { success: "The receipt was downloaded." })}>
-              Receipt
-            </button>
+            {c.balance_cents <= 0 && (
+              <button type="button" className="btn btn--link" onClick={() => run(`receipt-${p.id}`, () => tuitionApi.receipt({ payment_id: p.id }), { success: "The receipt was downloaded." })}>
+                Receipt
+              </button>
+            )}
           </p>
         ))}
+        {c.payments.length > 0 && c.balance_cents > 0 && <p className="muted">Your receipt will be ready once this is paid in full.</p>}
         {c.notice && (
           <p className="payment-line">
             <span>

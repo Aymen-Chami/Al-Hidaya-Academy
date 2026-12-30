@@ -56,6 +56,15 @@ class FamilyParents(Base):
     mother: Mapped[str] = mapped_column(String(160))
 
 
+class ReceiptAddress(Base):
+    """A parent's home address, if they want it on their receipts. Nobody else sees it."""
+
+    __tablename__ = "receipt_addresses"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    address: Mapped[str] = mapped_column(String(300))
+
+
 class TuitionCharge(Base):
     """What one family owes for one month or quarter."""
 
@@ -69,6 +78,7 @@ class TuitionCharge(Base):
     period_end: Mapped[date]
     due_date: Mapped[date]
     children: Mapped[int]
+    child_names: Mapped[str | None] = mapped_column(Text)  # as they were when it was billed
     amount_cents: Mapped[int]
     # Set once the Principal edits the amount, so automatic updates leave it alone.
     locked: Mapped[bool] = mapped_column(server_default=text("false"))

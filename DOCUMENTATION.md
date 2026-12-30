@@ -276,7 +276,12 @@ without a refresh.
 - Payments (cash, Zelle, PayPal, card, check, other) are recorded by hand. The app never moves money.
 - A parent can say **I sent a payment**. It counts only once the Principal confirms it. Reminders for that charge
   pause for up to 7 days. **Not received** emails the parent, and reminders start again.
-- Parents can download a receipt for each payment, and one for everything paid in a calendar year.
+- Parents can download a receipt for each payment, and one for everything paid in a calendar year. It has what a
+  company asks for: a receipt number, the school's address, contact, the children, the dates covered,
+  how it was paid, and that the bill is settled (`services/receipt_pdf.py`).
+  - A receipt is ready only once its bill is paid in full. The yearly one leaves out bills that aren't.
+  - The school's address and contact come from **Front page**, or the defaults in that file when they're empty.
+  - Parents can add their home address on their Payments page. Only their own receipts show it.
 - Monthly and quarterly families each have their own number of days for the first reminder (1 to 14). The page
   shows the next dates for both.
 - Unpaid charges are emailed some days before the due date, on it, and then every 2 days until the

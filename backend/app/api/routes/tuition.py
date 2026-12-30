@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, PrincipalUser, SessionDep, actor
 from app.api.uploads import read_upload
 from app.core import clock
-from app.core.errors import not_found
+from app.core.errors import DomainError, not_found
 from app.core.school_year import Span, month_of, quarter_of
 from app.models import school_info_t
 from app.schemas.communication import CreatedOut
@@ -22,6 +22,7 @@ from app.schemas.tuition import (
     PaymentImportOut,
     PaymentIn,
     PlanIn,
+    ReceiptAddressIn,
     TuitionReportOut,
     TuitionSettingsIn,
     TuitionSettingsOut,
@@ -31,7 +32,7 @@ from app.services.engine import tuition as engine
 from app.services.engine.tx import engine_tx
 from app.services.payments_xlsx import read_payments, render_payments_xlsx
 from app.services.queries import tuition
-from app.services.receipt_pdf import render_receipt_pdf
+from app.services.receipt_pdf import SCHOOL_ADDRESS, SCHOOL_CONTACT, render_receipt_pdf
 from app.services.tuition_pdf import render_tuition_pdf
 
 router = APIRouter(tags=["tuition"])
@@ -49,7 +50,10 @@ def _span(by: str, day: date | None) -> Span:
 async def my_payments(user: CurrentUser, session: SessionDep) -> MyPaymentsOut:
     s = await tuition.settings(session)
     charges = await tuition.family_charges(session, user.id)
-    return MyPaymentsOut.model_validate({"instructions": s["instructions"] if s else "", "charges": charges})
+    address = await tuition.receipt_address(session, user.id)
+    return MyPaymentsOut.model_validate(
+        {"instructions": s["instructions"] if s else "", "charges": charges, "receipt_address": address}
+    )
 
 
 @router.put("/me/payments/{charge_id}/notice", status_code=status.HTTP_204_NO_CONTENT)
@@ -65,6 +69,13 @@ async def withdraw_paid(charge_id: int, user: CurrentUser) -> None:
         await engine.withdraw_notice(tx, actor(user), charge_id)
 
 
+@router.put("/me/receipt-address", status_code=status.HTTP_204_NO_CONTENT)
+async def save_receipt_address(body: ReceiptAddressIn, user: CurrentUser) -> None:
+    """The home address printed on this parent's receipts; empty removes it."""
+    async with engine_tx() as tx:
+        await engine.save_receipt_address(tx, actor(user), body.address)
+
+
 @router.get("/me/receipts.pdf")
 async def my_receipt(
     user: CurrentUser,
@@ -72,19 +83,29 @@ async def my_receipt(
     payment_id: int | None = None,
     year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
 ) -> Response:
-    """A receipt for one payment, or for everything paid in a calendar year (default: this one)."""
+    """A receipt for one payment, or for everything paid in a calendar year (default: this one). Only for
+    bills that are paid in full."""
     year = year or clock.school_today().year
     paid = await tuition.family_payments(session, user.id)
     mine = [p for p in paid if (p["id"] == payment_id if payment_id else p["paid_on"].year == year)]
     if not mine:
         raise not_found("Payment")
-    info = (await session.execute(select(school_info_t))).mappings().first()
-    title = "Payment receipt" if payment_id else f"Payments in {year}"
-    school = [info[k] for k in ("address", "contact") if info[k]] if info else []
-    name = f"{user.first_name} {user.last_name}"
+    mine = [p for p in mine if p["paid_cents"] >= p["billed_cents"]]
+    if not mine:
+        raise DomainError("NOT_PAID_IN_FULL", "The receipt is ready once the bill is paid in full.")
+    info = (await session.execute(select(school_info_t))).mappings().first() or {}
+    school = {
+        "address": info.get("address") or SCHOOL_ADDRESS,
+        "contact": info.get("contact") or SCHOOL_CONTACT,
+    }
+    payer = {
+        "name": f"{user.first_name} {user.last_name}",
+        "email": user.email,
+        "address": await tuition.receipt_address(session, user.id),
+    }
     today = clock.school_today()
     await session.commit()
-    pdf = await asyncio.to_thread(render_receipt_pdf, title, name, user.email, mine, school, today)
+    pdf = await asyncio.to_thread(render_receipt_pdf, mine, payer, school, today, None if payment_id else year)
     filename = f"receipt-{payment_id}.pdf" if payment_id else f"payments-{year}.pdf"
     return Response(
         pdf,

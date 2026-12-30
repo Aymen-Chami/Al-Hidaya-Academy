@@ -16,6 +16,7 @@ from app.models import (
     family_plans_t,
     payment_notices_t,
     payments_t,
+    receipt_addresses_t,
     students_t,
     tuition_settings_t,
     users_t,
@@ -107,6 +108,17 @@ async def sync_charges(tx: EngineTx) -> None:
             .group_by(students_t.c.family_id, family_plans_t.c.plan)
         )
     ).all()
+    names: dict[int, list[str]] = defaultdict(list)
+    for r in await tx.session.execute(
+        select(students_t.c.family_id, students_t.c.first_name, students_t.c.last_name)
+        .where(
+            students_t.c.id.in_(
+                select(enrollments_t.c.student_id).where(enrollments_t.c.status == EnrollmentStatus.APPROVED)
+            )
+        )
+        .order_by(students_t.c.id)
+    ):
+        names[r.family_id].append(f"{r.first_name} {r.last_name}")
     paid = (
         select(payments_t.c.charge_id, func.sum(payments_t.c.amount_cents).label("paid"))
         .group_by(payments_t.c.charge_id)
@@ -188,14 +200,20 @@ async def sync_charges(tx: EngineTx) -> None:
                             period_end=span.end,
                             due_date=due,
                             children=fam.children,
+                            child_names=", ".join(names[fam.family_id]),
                             amount_cents=amount,
                             created_at=clock.utcnow(),
                         )
                     )
                 elif span.end >= today and untouched(current):
                     values: dict[str, Any] = {}
-                    if (current.amount_cents, current.children) != (amount, fam.children):
-                        values = {"amount_cents": amount, "children": fam.children}
+                    now = {
+                        "amount_cents": amount,
+                        "children": fam.children,
+                        "child_names": ", ".join(names[fam.family_id]),
+                    }
+                    if any(getattr(current, k) != v for k, v in now.items()):
+                        values = now
                     created = current.created_at.astimezone(clock.school_now().tzinfo).date()
                     joined_late = created > span.start and current.due_date == created + timedelta(LATE_JOINER_DAYS)
                     if due != current.due_date and min(due, current.due_date) > today and not joined_late:
@@ -264,6 +282,16 @@ async def _require_own_charge(tx: EngineTx, actor: Actor, charge_id: int) -> tup
     if charge["family_id"] != actor.id:
         raise not_found("Charge")
     return charge, paid
+
+
+async def save_receipt_address(tx: EngineTx, actor: Actor, address: str) -> None:
+    a = receipt_addresses_t
+    if address:
+        stmt = pg_insert(a).values(user_id=actor.id, address=address)
+        await tx.session.execute(stmt.on_conflict_do_update(index_elements=["user_id"], set_={"address": address}))
+    else:
+        await tx.session.execute(delete(a).where(a.c.user_id == actor.id))
+    tx.audit(actor, "receipt.address_saved", "user", actor.id)  # the address itself stays out of the log
 
 
 async def notify_paid(tx: EngineTx, actor: Actor, charge_id: int, values: dict[str, Any]) -> None:

@@ -1,8 +1,10 @@
 """Reported absences, the calendar, homework, "I sent a payment", volunteering, and the reports."""
 
+import io
 from datetime import UTC, date, datetime
 
 import pytest
+from pypdf import PdfReader
 from sqlalchemy import select
 
 from app.db.session import get_db
@@ -314,6 +316,40 @@ async def test_receipts_are_only_for_the_family_that_paid(app, at):
             r = await c.get(f"{V1}/me/receipts.pdf", params=params)
             assert r.status_code == 200 and r.content.startswith(b"%PDF")
         assert (await c.get(f"{V1}/me/receipts.pdf", params={"year": 2025})).status_code == 404
+
+
+async def test_receipts_have_what_an_expense_claim_needs(app, at):
+    principal, fam, charge = await billed(app)
+    async with await f.login(app, principal) as c:
+        body = {"amount_cents": 3000, "method": "check", "paid_on": "2026-10-01"}
+        payment = (await c.post(f"{V1}/tuition/charges/{charge['id']}/payments", json=body)).json()["id"]
+
+    async def text(c, **params):
+        content = (await c.get(f"{V1}/me/receipts.pdf", params=params)).content
+        return " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(content)).pages).split())
+
+    async with await f.login(app, fam) as c:
+        assert (await c.put(f"{V1}/me/receipt-address", json={"address": "1 Main St, Bellevue"})).status_code == 204
+        assert (await c.get(f"{V1}/me/payments")).json()["receipt_address"] == "1 Main St, Bellevue"
+        # Part paid: no receipt yet, for the payment or for the year.
+        for params in ({"payment_id": payment}, {"year": 2026}):
+            r = await c.get(f"{V1}/me/receipts.pdf", params=params)
+            assert r.json()["error"]["code"] == "NOT_PAID_IN_FULL"
+    async with await f.login(app, principal) as c:
+        await c.post(f"{V1}/tuition/charges/{charge['id']}/payments", json={**body, "amount_cents": 2000})
+    async with await f.login(app, fam) as c:
+        one = await text(c, payment_id=payment)
+        kids = [f"{s['first_name']} {s['last_name']}" for s in (await c.get(f"{V1}/me/students")).json()]
+        for part in (f"R-2026-{payment:05d}", "22011 SE 20th St", "1 Main St", *kids, "Check"):
+            assert part in one
+        assert "Oct 1 to Oct 31, 2026" in one and "PAID IN FULL" in one and "donations" not in one
+    async with await f.login(app, principal) as c:
+        await c.put(f"{V1}/school-info", json={"class_times": "", "address": "New building", "contact": "555"})
+    async with await f.login(app, fam) as c:
+        await c.put(f"{V1}/me/receipt-address", json={"address": ""})
+        one, year = await text(c, payment_id=payment), await text(c, year=2026)
+        assert "PAID IN FULL" in one and "New building" in one and "1 Main St" not in one
+        assert "$50.00" in year and year.count("R-2026-") == 2
 
 
 # ---------------------------------------------------------------- event sign-up sheets

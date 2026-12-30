@@ -125,8 +125,13 @@ class TuitionReportOut(Schema):
     charges: list[ReportChargeOut]
 
 
+class ReceiptAddressIn(Schema):
+    address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]  # empty removes it
+
+
 class MyPaymentsOut(Schema):
     instructions: str
+    receipt_address: str
     charges: list[ChargeOut]
 
 

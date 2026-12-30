@@ -113,6 +113,7 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", "/me/payments/{charge_id}/notice"): AUTH,
     ("DELETE", "/me/payments/{charge_id}/notice"): AUTH,
     ("GET", "/me/receipts.pdf"): AUTH,
+    ("PUT", "/me/receipt-address"): AUTH,
     ("POST", "/tuition/notices/{notice_id}/confirm"): PRINCIPAL,
     ("POST", "/tuition/notices/{notice_id}/reject"): PRINCIPAL,
     ("GET", "/admin/reports"): ADMIN,

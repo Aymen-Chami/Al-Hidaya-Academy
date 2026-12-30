@@ -107,6 +107,7 @@ export const tuitionApi = {
   rejectNotice: (noticeId) => post(`/tuition/notices/${noticeId}/reject`),
   // query: { payment_id } or { year }
   receipt: (query) => downloadFile("/me/receipts.pdf", query, "receipt.pdf"),
+  saveReceiptAddress: (address) => put("/me/receipt-address", { address }),
   settings: () => request("/tuition/settings"),
   saveSettings: (fields) => put("/tuition/settings", fields),
   families: () => request("/tuition/families"),

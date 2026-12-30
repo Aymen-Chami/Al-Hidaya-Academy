@@ -14,6 +14,7 @@ from app.models import (
     family_plans_t,
     payment_notices_t,
     payments_t,
+    receipt_addresses_t,
     students_t,
     tuition_settings_t,
     users_t,
@@ -125,14 +126,38 @@ async def open_notices(session: AsyncSession) -> int:
 
 
 async def family_payments(session: AsyncSession, family_id: int) -> list[dict]:
-    """Every payment this family made, oldest first, with what it was for."""
+    """Every payment this family made, oldest first, with the bill it was for and which children that covers."""
+    settled = (
+        select(payments_t.c.charge_id, func.sum(payments_t.c.amount_cents).label("paid_cents"))
+        .group_by(payments_t.c.charge_id)
+        .subquery("settled")
+    )
+    c = charges_t.c
     stmt = (
-        select(payments_t, charges_t.c.label)
-        .join(charges_t, charges_t.c.id == payments_t.c.charge_id)
-        .where(charges_t.c.family_id == family_id)
+        select(payments_t, c.label, c.period_start, c.period_end, c.children, c.child_names)
+        .add_columns(c.amount_cents.label("billed_cents"), settled.c.paid_cents)
+        .join(charges_t, c.id == payments_t.c.charge_id)
+        .join(settled, settled.c.charge_id == c.id)
+        .where(c.family_id == family_id)
         .order_by(payments_t.c.paid_on, payments_t.c.id)
     )
-    return [dict(r) for r in (await session.execute(stmt)).mappings()]
+    rows = [dict(r) for r in (await session.execute(stmt)).mappings()]
+    if any(r["child_names"] is None for r in rows):  # billed before the names were kept
+        kids = await session.execute(
+            select(students_t.c.first_name, students_t.c.last_name)
+            .where(students_t.c.family_id == family_id)
+            .order_by(students_t.c.id)
+        )
+        names = [f"{k.first_name} {k.last_name}" for k in kids]
+        for r in rows:
+            if r["child_names"] is None and r["children"] == len(names):
+                r["child_names"] = ", ".join(names)
+    return rows
+
+
+async def receipt_address(session: AsyncSession, user_id: int) -> str:
+    a = receipt_addresses_t
+    return (await session.execute(select(a.c.address).where(a.c.user_id == user_id))).scalar_one_or_none() or ""
 
 
 async def overdue_families(session: AsyncSession) -> int:
