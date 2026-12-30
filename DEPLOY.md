@@ -138,6 +138,42 @@ Restore steps are at the top of `scripts/backup-loop.sh`. Practise once before y
 
 ## 8. Updating
 
+### Automatic deployment
+
+Every push to `main` runs the tests and, if they pass, deploys (`.github/workflows/deploy.yml`).
+On the server, `scripts/deploy.sh` backs up the database to `~/alhidaya-deploy-backups`, updates the
+code, builds, migrates, restarts and checks the site. If the tests, backup or build fail, the
+running site is left alone. A failure after that needs a look: migrations are not undone
+automatically.
+
+One-time setup:
+
+1. On the server, as the user that runs Docker, get the script and create a key that can do
+   nothing except deploy:
+
+   ```bash
+   cd /srv/alhidaya && git pull
+   ssh-keygen -t ed25519 -N "" -C github-deploy -f ~/github-deploy
+   echo "restrict,command=\"bash /srv/alhidaya/scripts/deploy.sh\" $(cat ~/github-deploy.pub)" >> ~/.ssh/authorized_keys
+   ```
+
+2. On GitHub, under **Settings → Environments**, create `production`, limit its deployment
+   branches to `main`, and add these environment secrets:
+
+   | Secret | Value |
+   |---|---|
+   | `DEPLOY_HOST` | the server's Elastic IP |
+   | `DEPLOY_USER` | the server user, usually `ubuntu` |
+   | `DEPLOY_SSH_KEY` | everything in `~/github-deploy` (then delete that file from the server) |
+   | `DEPLOY_KNOWN_HOSTS` | output of `echo "<Elastic IP> $(cat /etc/ssh/ssh_host_ed25519_key.pub)"` on the server |
+
+3. In the AWS security group, allow port **22** from anywhere: GitHub's machines have no fixed
+   address. First make sure `sudo sshd -T | grep passwordauthentication` says `no`.
+
+4. Run it: **Actions → Test and deploy → Run workflow**.
+
+### By hand
+
 ```bash
 cd /srv/alhidaya && git pull
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
