@@ -41,7 +41,9 @@ async def sign_up(tx: EngineTx, actor: Actor, *, student_id: int, class_id: int)
     return enrollment_id
 
 
-async def staff_enroll(tx: EngineTx, actor: Actor, *, class_id: int, student_id: int) -> tuple[int, EnrollmentStatus]:
+async def staff_enroll(
+    tx: EngineTx, actor: Actor, *, class_id: int, student_id: int, notify: bool = True
+) -> tuple[int, EnrollmentStatus]:
     """Management/Principal add a child directly (drafts and teacherless classes allowed).
     Approved when the Principal does it; Pending (awaiting the Principal) when Management does."""
     student = await q.require_student(tx, student_id)
@@ -68,7 +70,7 @@ async def staff_enroll(tx: EngineTx, actor: Actor, *, class_id: int, student_id:
     if enrollment_id is None:
         raise q.already_enrolled(student)
     await q.delete_waitlist_entry(tx, student.id, cls["id"])
-    if approved:
+    if approved and notify:
         tx.email(
             student.family_email,
             "enrollment_approved",

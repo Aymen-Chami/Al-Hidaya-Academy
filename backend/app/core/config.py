@@ -27,6 +27,15 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:5173", "http://localhost:8000", "http://localhost:8080"]
     )
 
+    # Due dates and weekly reminders use the school's local date.
+    school_timezone: str = "America/Los_Angeles"
+
+    # Parents' assistant. Without a key it falls back to searching the school's own answers.
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-6-luna"
+    openai_base_url: str = "https://api.openai.com/v1"
+    assistant_daily_limit: int = 20
+
     cookie_secure: bool = False
     session_ttl_days: int = 30
     session_touch_interval_seconds: int = 300
@@ -37,6 +46,8 @@ class Settings(BaseSettings):
     code_max_per_hour: int = 5
     completion_token_ttl_minutes: int = 30
 
+    # Principal and management logins also need a code sent to their email.
+    staff_login_codes: bool = True
     login_failures_before_backoff: int = 5
     login_backoff_base_seconds: int = 30
     login_backoff_max_seconds: int = 900

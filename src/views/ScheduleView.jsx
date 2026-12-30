@@ -20,14 +20,14 @@ export default function ScheduleView({ navigate }) {
         eyebrow="At a glance"
         icon={CalendarRange}
         title="Full schedule"
-        description="Every published class by period, with live seat counts. Children's names are never shown here."
+        description="Every class by period, with open seats."
       />
       {classes.length === 0 ? (
         <EmptyState
           icon={CalendarClock}
           title="No classes on the sheet yet."
           action={
-            <button type="button" className="btn btn--primary" onClick={() => navigate("")}>
+            <button type="button" className="btn btn--primary" onClick={() => navigate("signup-sheet")}>
               <ChevronLeft size={16} aria-hidden="true" />
               Back to sign-up
             </button>

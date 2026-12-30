@@ -7,7 +7,25 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 
 from app.api.errors import install_error_handlers
-from app.api.routes import admin_classes, admin_people, approvals, auth, classes, family, health, teacher
+from app.api.routes import (
+    admin_classes,
+    admin_people,
+    admin_year,
+    approvals,
+    attendance,
+    auth,
+    classes,
+    communication,
+    community,
+    family,
+    health,
+    progress,
+    reports,
+    school,
+    teacher,
+    timesheets,
+    tuition,
+)
 from app.core.config import get_settings
 from app.core.csrf import OriginCheckMiddleware
 from app.db.session import get_db
@@ -53,7 +71,25 @@ def create_app() -> FastAPI:
         prefix=API_PREFIX,
         responses={400: error, 401: error, 403: error, 404: error, 409: error, 422: error, 429: error},
     )
-    for module in (health, auth, classes, family, teacher, admin_classes, admin_people, approvals):
+    for module in (
+        health,
+        auth,
+        classes,
+        family,
+        teacher,
+        timesheets,
+        attendance,
+        admin_classes,
+        admin_people,
+        admin_year,
+        approvals,
+        tuition,
+        progress,
+        communication,
+        community,
+        reports,
+        school,
+    ):
         api.include_router(module.router)
     app.include_router(api)
     return app

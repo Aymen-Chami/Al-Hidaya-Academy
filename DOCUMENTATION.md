@@ -54,10 +54,10 @@ screen rather than just more buttons.
 
 | Role | Can do |
 |---|---|
-| **Family** | Add and edit their own children. Sign children up, drop them, join waitlists, rank waitlist choices. See the public schedule. |
-| **Teacher** | Claim one unclaimed published class per period, and drop that claim unless staff assigned it. See their own rosters. |
-| **Management** | Create, edit, publish, reorder and delete classes. Assign teachers. Add and remove children from classes. Read everything, including the approval queue. **Cannot approve.** |
-| **Principal** | Everything Management can, plus: approve and reject enrolments, create staff accounts, change roles, deactivate accounts, delete children, read the audit log. |
+| **Family** | Add and edit their own children. Sign children up, drop them, join waitlists, rank waitlist choices. See their own children's attendance. See the public schedule. |
+| **Teacher** | Claim one unclaimed published class per period, and drop that claim unless staff assigned it. See their own rosters. Take attendance for the classes they teach. |
+| **Management** | Create, edit, publish, reorder and delete classes. Assign teachers. Add and remove children from classes. Take attendance for any class. Read everything, including the approval queue. **Cannot approve.** |
+| **Principal** | Everything Management can, plus: approve and reject enrolments, create staff accounts, change roles, deactivate accounts, delete children, read the audit log, download the enrollment PDF, reset for a new school year. |
 
 **Anyone can register children.** Teachers and staff are often parents too, so every account —
 whatever its role — has the family screens. Role only adds powers.
@@ -104,7 +104,213 @@ without a refresh.
 - **Claiming**: any published class with no teacher can be claimed, one per period. You can
   release a claim you made yourself. If staff assigned you, the claim is locked and only staff
   can change it.
-- Teachers see children's names and statuses, never family contact details.
+- Teachers see children's names and statuses. For children in their own classes they also see safety
+  information and the parent's name and phone, and nothing else about the family.
+
+### Menu and Home
+
+- Everyone starts on **Home**, which lists what needs attention and links to it (`src/views/HomeView.jsx`).
+- A parent's Home has **To do** (payments, new messages, missing classes or safety information), a card per
+  child (`src/components/ChildCards.jsx`), homework and dates. Boxes with nothing in them are left out. New stars
+  or a higher level since the last visit show a small celebration; what was already seen is kept in the browser.
+- The menu has up to five sections per role (`menuFor` in `src/ClassSignupApp.jsx`). From 1240px wide it is a
+  sidebar listing every page; on tablets, a row with the section's pages under it; on phones, a bar at the bottom.
+- The Principal's and Management's Home has charts (`src/components/Insights.jsx`): attendance on the last 10
+  days taken, students per class and, for the Principal, tuition paid and owed by the month it's due.
+- **People and accounts**, **Import from Excel** and **Front page** are in the sidebar and the account menu. Parents have an **Ask a question** button.
+- Staff screens use denser spacing (`.app--compact` in `src/screens.css`). Long lists use `DataTable`.
+- Navy is for the sidebar and banners, gold for stars and achievements. Blue (from the logo) is for buttons, links and selection. Red is for warnings, deleting and waiting items.
+  The colors are tokens in `src/index.css`.
+
+### Front page and child profile
+
+- Visitors see a welcome banner, how to register, and the classes. The Principal can add class times, an address
+  and a contact under **Front page**; empty ones aren't shown. **Everyone can read them**, so no private details.
+- Parents open **Child profile** by tapping a child's name: classes, latest attendance, stars, skills, comments.
+
+### Attendance
+
+- **Mark everyone on time** fills in every child who isn't marked yet; then change the exceptions. A red icon
+  beside a name opens that child's medical note.
+
+- Teachers see the classes they teach; Management and the Principal see every class.
+- The class list groups classes by period, filters by period, class or teacher, and shows how many
+  students are marked for the chosen date.
+- **One day** marks a class for one date. **Full sheet** is a students × dates grid.
+- **Quarterly report** downloads a PDF for a date range (one class or all): a summary, then each class's
+  students × dates grid with totals and a rate. Rate = (on time + tardy) / (on time + tardy + absent).
+  Default quarters are Sep–Dec, Jan–Mar, Apr–Jun and Jul–Aug (`schoolQuarters` in `src/lib/domain.js`).
+  Marks are cleared by the yearly reset, so download the reports first.
+- Marks are On time, Tardy, Absent or Other. Every change saves immediately.
+- Parents see their own children's On time, Tardy and Absent marks under **My children**, read-only.
+  Other (for example, no class that day) is shown to staff only.
+- **Other** has a short reason (up to 100 characters: sick, travel, snow). Marking the rest of the class as
+  Other asks for one reason for all of them. Only staff and the class's teacher see it, and it's listed in the
+  quarterly report. Other doesn't count in the attendance rate and never emails the parent.
+- Any child holding a seat (Pending or Approved) can be marked. Future dates are refused.
+
+### Child safety
+
+- Parents fill in allergies, two emergency contacts and who may pick up, per child, under **My children**.
+- Teachers open **Safety information** on the attendance page of a class they teach. Staff see every class.
+- A child leaves a teacher's list as soon as they leave the class.
+
+### Absence emails
+
+- A child marked Absent today triggers one email to the parent, at least 15 minutes after the last change
+  so mistakes can be corrected. One per child per day, one email per family. Past dates never send.
+
+### Reported absences
+
+- Parents report a child's absence for a coming class day, with a short reason, under **Report an absence**.
+- That morning the child is marked Other with the reason in each of their classes (`engine/absences.py`),
+  unless the teacher has marked them already. The teacher can change it. No absence email is sent.
+- Until then the parent can cancel, and the child's teachers and staff see it on Home.
+
+### Calendar
+
+- Management and the Principal set the first and last day of school and add No class, Exam and Event dates.
+  Every Sunday in between is a class day, except on No class dates.
+- On a **No class** day nobody can take attendance, no newsletter is
+  needed, parents can't report an absence, and absences reported before are left alone.
+- If attendance was already taken on a day that becomes "No class", the app asks before removing those marks, so
+  reports never count children as absent when there was no school. An Excel import leaves such days out.
+- A new date can also be posted as an announcement to families and staff (**Tell parents and staff**).
+  Changing or removing a date later emails nobody.
+- It shows one month at a time: a grid with holidays, exams, events and class days in color, and a list beside it.
+- **Anyone can read the calendar.** It can be downloaded, or subscribed to at `/api/v1/calendar.ics`.
+
+### Homework
+
+- The latest homework from each child's classes (from the newsletter, up to 13 days old) is on the parent's
+  Home with a box to tick. Ticks are per child, for the family only.
+
+### Event sign-up sheets
+
+- Management and the Principal open a sheet for an event: lines to **bring** something or **help**, each with a
+  number of people. They can announce it to every family (in the app and by email) in the same step.
+- Anyone with an account can take a spot, say what they'll bring, or take their name off. The page refreshes
+  every 5 seconds. The engine lock means two people can't take the last spot.
+- **Parents see each helper's first name, last initial and note.** Staff also see full names and emails.
+- A line people signed up for can't be removed or made too small. Removing a coming event emails its helpers,
+  and everyone gets a reminder from 9 am the day before.
+
+### Teacher hours
+
+- The Principal turns hours on per teacher under **Teacher hours**. The teacher gets **My hours** and enters the
+  day, hours and a note. Once a month the Principal enters one amount for the total, with an optional paid date.
+- **Only that teacher and the Principal can see hours and pay.** Management and other teachers get a 403.
+- Entering a payment closes the month for the teacher; removing it opens the month again. If hours changed while
+  the Principal was looking, the payment is refused (`HOURS_CHANGED`).
+- The teacher is emailed that a payment was entered, without the amount. The app keeps the record only: it
+  doesn't send money or handle payroll taxes.
+
+### The Principal's numbers
+
+- **Home**: children to follow up on (3 school days absent in a row, or under 70% this quarter with at least 3
+  days counted; both can be changed under Reports), how many came on the last school day compared with the average
+  of up to 8 before it, tuition collected this quarter and past due, and children without safety information.
+- **Reports**: seats and waitlists, late arrivals, enrollment by month and, for the Principal only, how teachers
+  keep up over the last 4 school days. Other never counts as absent.
+- Enrollment is recorded from the first time this version runs (`engine/enrollment_log.py`). The children already
+  there, and everyone leaving at the yearly reset or coming back after it, aren't counted as joining or leaving.
+
+### Removing a child
+
+- A child without records is removed right away. With attendance or progress records, the parent's request
+  waits in **Approvals** until the Principal keeps or removes the child. The parent is emailed.
+
+### Weekly newsletter email
+
+- Teachers write one entry per class (so per period). On Wednesday from 9 am, each family gets one email
+  with only the classes their children hold an approved place in, labelled with period and child.
+- Entries written after that email are in the app only.
+
+### Announcements
+
+- Management and the Principal post to families, staff, everyone, or the families of one class. Teachers post
+  to the families of classes they teach. Each is shown in the app and emailed once.
+- The author, Management or the Principal can correct or remove one. That changes the app only; nothing is
+  emailed again. The old text is kept in the audit log.
+- Class announcements reach families with an approved child in that class, and stop showing to families and
+  teachers after the yearly reset.
+
+### Import from Excel
+
+- Principal: **Import from Excel** in the account menu. Reads the school's attendance workbook (a sheet per teacher, a
+  table per period), shows what it found, then adds missing classes (as drafts), children and marks.
+- Existing marks are never changed, so importing twice is safe. Hidden rows are left out, and unclear
+  names are listed. Imported children are linked to a parent account on the **People and accounts** page.
+
+#### Student list
+
+- The same page also takes a **student list**: a sheet with the headings First name and Last name, and optionally
+  Class, Period, Parent email and Status (`services/students_xlsx.py`). **Download Excel** makes one, with a
+  sheet of day-by-day attendance per class, and there's an empty one to fill in.
+- Children are matched by name and parent email, or by the Student no. in a list made by the app. A name that
+  belongs to another parent's account, or to more than one child, is skipped and reported.
+- Children go into their classes approved. Those listed as Waitlist, Left class or Not approved are added
+  without the class. A child without a family is connected to the active account with the parent's email.
+- Nobody is removed and nobody is moved to another family. No emails are sent.
+- When a file has both a list and attendance, the Principal picks which one to import. Attendance is only
+  needed to bring back a year that was cleared.
+
+### Tuition
+
+- The Principal sets the monthly and quarterly fee, sibling discount, due day and billed months, and
+  chooses monthly or quarterly per family (monthly by default). Only the Principal sees Payments.
+- Charges are created 14 days before they're due for families with an approved child, starting with the
+  month the first child was approved. If that month's due day has passed, they get 7 days.
+- **Upload** (`services/payments_xlsx.py`, `engine/payment_import.py`): many payments at once from an Excel list with
+  a row per child: student, both parents' names and emails, plan, month, paid or not, amount, method and date. The
+  app makes the list with the approved children in it. Every row is shown first; nothing is saved until it's confirmed.
+  - A child is found by name, and by a parent's email or name or the Student no. when several share a name.
+  - The plan is changed first, then payments go on the bill for that month or quarter. An empty amount means
+    everything still owed. A payment that's already there isn't added twice.
+  - A child without a parent account is connected to the account with a parent's email. If there's none, one is made
+    for the parent to activate by signing up. Nothing is emailed then, but payment reminders go to it as usual.
+  - Both parents' names are kept (`family_parents`), shown in Who paid, and can be searched.
+- Current charges follow fee and enrollment changes until someone pays toward them, says they paid, or edits them.
+- A new due day or first/last month applies to bills that aren't due yet.
+- A quarter finishes on the plan it began with once anything in it is paid, so nobody is billed twice.
+- Payments (cash, Zelle, PayPal, card, check, other) are recorded by hand. The app never moves money.
+- A parent can say **I sent a payment**. It counts only once the Principal confirms it. Reminders for that charge
+  pause for up to 7 days. **Not received** emails the parent, and reminders start again.
+- Parents can download a receipt for each payment, and one for everything paid in a calendar year. It has what a
+  company asks for: a receipt number, the school's address, contact, the children, the dates covered,
+  how it was paid, and that the bill is settled (`services/receipt_pdf.py`).
+  - A receipt is ready only once its bill is paid in full. The yearly one leaves out bills that aren't.
+  - The school's address and contact come from **Front page**, or the defaults in that file when they're empty.
+  - Parents can add their home address on their Payments page. Only their own receipts show it.
+- Monthly and quarterly families each have their own number of days for the first reminder (1 to 14). The page
+  shows the next dates for both.
+- Unpaid charges are emailed some days before the due date, on it, and then every 2 days until the
+  payment is recorded or the charge is waived (`REMIND_EVERY_DAYS` in `app/services/engine/tuition.py`).
+  Emails go out from 9 am school time, and everything overdue is in one email. Charges added after
+  their due date wait 7 days first, so earlier payments can be recorded.
+- The yearly reset keeps all charges and payments.
+
+### Progress, stars and points
+
+- Teachers list what a class works on, then set a level per student: Starting, Developing, On track,
+  Mastered. Each change is kept, so the report shows where a child started.
+- 1 to 5 stars at a time, for behavior or class work. Every 5 stars in total make 1 point. Points are
+  shared across a child's classes, and spent points are deducted.
+- The student report (screen and PDF) shows attendance, stars, points, levels and comments. Parents see
+  their own children's, staff everyone's, and teachers only the part from their own classes.
+- The yearly reset keeps stars, points, levels and comments.
+
+### Messages, newsletter and answers
+
+- Parents write to their children's teachers or ask the Principal. The other side gets an email.
+- The Principal can read every teacher conversation and sees each teacher's usual response time and
+  unanswered messages. The Messages page tells parents and teachers this.
+- Teachers write a newsletter per class and Sunday. On Tuesday at 9 am school time, teachers who owe
+  one get one email. A Sunday counts only if attendance was taken; a class marked Other owes nothing.
+- **Ask** answers from the Principal's approved answers, the published classes and the fees. With
+  `OPENAI_API_KEY` set, an OpenAI model words the reply; otherwise the closest answer is shown. The
+  question and that school information are sent to OpenAI, never names or records. Each person can ask
+  20 questions a day (`ASSISTANT_DAILY_LIMIT`).
 
 ### Management
 
@@ -124,6 +330,12 @@ Everything above, plus:
 - **People** — create staff accounts (they receive an invite email), change roles, deactivate
   accounts, force-sign-out a user, delete a child.
 - **Audit log** — who did what, when.
+- **Start a new school year** (bottom of Classes) — after a Yes/No confirmation, saves the enrollment
+  as an Excel file and a PDF, then clears every enrolment, waitlist entry and attendance mark. Children, family
+  accounts, classes and teacher assignments stay. No emails are sent. Both files are stored in
+  `year_archives` in the same transaction, so nothing is cleared unless they were saved, and they can be
+  downloaded again later. The PDF has attendance totals per child; the Excel file also has the day-by-day marks.
+  Safety information, stars and comments aren't in either, and stay in the app.
 
 ## 4. The rules the system enforces
 
@@ -274,13 +486,12 @@ the session cookie is sent on every `/api` request without CORS, and the cookie 
 | `src/api/endpoints.js` | One function per endpoint, grouped by audience |
 | `src/auth/` | Session state from `GET /auth/me`, login/logout, role helpers |
 | `src/lib/hooks.js` | `useResource` (poll while visible), `useHashRoute` |
-| `src/views/` | One file per screen: `AuthView`, `SignupSheetView`, `ChildrenView`, `ScheduleView`, `TeacherView`, `ManageView`, `ApprovalsView`, `PeopleView` |
+| `src/views/` | One file per screen: `AuthView`, `SignupSheetView`, `ChildrenView`, `ScheduleView`, `TeacherView`, `AttendanceView`, `ManageView`, `ApprovalsView`, `PeopleView` |
 | `src/components/` | Shared UI: `ui.jsx`, `AddChildForm`, `PeriodArt` |
 
 **Routes** are hash-based: `#/` is the sign-up sheet, plus `#/children`, `#/schedule`,
-`#/teacher`, `#/manage`, `#/approvals`, `#/people` and `#/login`. `homeRouteFor()` decides where
-each role lands after logging in — staff on Classes, teachers on My classes, everyone else on the
-sign-up sheet.
+`#/teacher`, `#/attendance`, `#/manage`, `#/approvals`, `#/people` and `#/login`. Everyone who logs in lands on
+`#/home`, or on the page they first asked for.
 
 **No client-side business logic.** Views render what the server returned and surface the server's
 error message. A rule lives in exactly one place — the backend — so the UI can never disagree
@@ -295,7 +506,7 @@ There are no WebSockets: at this scale, polling is simpler and has no reconnect 
 
 ## 8. Data model
 
-Nine tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
+Forty-two tables. Bigint identity primary keys, `timestamptz` everywhere, and enums stored as varchar
 with a named CHECK constraint (easier to migrate than native Postgres enums).
 
 | Table | Columns |
@@ -309,6 +520,11 @@ with a named CHECK constraint (easier to migrate than native Postgres enums).
 | `email_codes` | `id, email, purpose, code_mac, expires_at, attempts, verified_at, completion_token_hash, completion_expires_at, consumed_at, created_at` |
 | `outbox_emails` | `id, to_email, template, params, attempts, next_attempt_at, sent_at, last_error, created_at` |
 | `audit_events` | `id, actor_id, action, entity_type, entity_id, details, created_at` |
+| `attendance_records` | `id, student_id, class_id, day, status, marked_by, updated_at` (one per child, class and day) |
+| `year_archives` | `id, filename, pdf, xlsx, student_count, enrollment_count, created_by, created_at` |
+| `tuition_settings`, `family_plans`, `tuition_charges`, `payments` | Tuition; amounts in whole cents (`app/models/tuition.py`) |
+| `class_skills`, `skill_entries`, `teacher_comments`, `star_awards`, `point_redemptions` | Student progress (`app/models/progress.py`) |
+| `message_threads`, `thread_messages`, `thread_reads`, `newsletters`, `reminders_sent`, `school_answers`, `assistant_questions` | Communication (`app/models/communication.py`) |
 
 Notes worth knowing:
 
@@ -513,11 +729,16 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | My children | `GET/POST /me/students` · `PATCH/DELETE /me/students/{id}` |
 | Family | `GET /me/overview` · `POST /enrollments` · `DELETE /enrollments/{id}` · `POST /waitlist` · `PATCH/DELETE /waitlist/{id}` |
 | Teacher | `GET /teacher/classes` · `POST/DELETE /teacher/classes/{id}/claim` |
+| Attendance | `GET /attendance/classes` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /attendance/report.pdf?start=&end=&quarter=&class_id=` · `GET /me/attendance` |
+| Tuition | `/tuition/settings`, `/tuition/families`, `/tuition/report(.pdf)`, `/tuition/charges/{id}`, `/tuition/payments/{id}` · `GET /me/payments` |
+| Progress | `/progress/classes/{id}`, `/progress/skills/{id}`, `/progress/entries/{kind}/{id}` · `GET /students/{id}/report(.pdf)` |
+| Communication | `/messages`, `/newsletters`, `/assistant` · `GET /me/newsletters` · `GET /me/alerts` |
+| School year | `GET /admin/enrollment.pdf` · `GET /admin/students.xlsx` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` · `/xlsx` |
 | Admin classes | `GET/POST /admin/classes` · `GET/PATCH/DELETE /admin/classes/{id}` · `POST /admin/classes/{id}/move` · `PUT/DELETE /admin/classes/{id}/teacher` · `POST /admin/classes/{id}/enrollments` · `DELETE /admin/enrollments/{id}` · `DELETE /admin/waitlist/{id}` |
 | Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
-39 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
+117 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
 enrolments with status, and waitlist positions computed with a window function.
 
 ### Who may call what
@@ -531,11 +752,35 @@ enrolments with status, and waitlist positions computed with a window function.
 | `GET /classes*` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `/me/students*`, `/me/overview`, `/enrollments*`, `/waitlist*` | – | own | own | own | own |
 | `GET /teacher/classes` | – | – | own | own | own |
+| `/attendance/classes*` | – | – | own | ✓ | ✓ |
+| `GET /me/attendance` | – | own | own | own | own |
+| `/assistant/answers*`, `/messages/oversight`, `/admin/import*`, `/admin/removals*`, `/tuition/settings`, `PATCH /tuition/charges/{id}` | – | – | – | – | ✓ |
+| Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings` | – | – | – | – | ✓ |
+| `/progress/*`, `/newsletters*` | – | – | own | ✓ | ✓ |
+| `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own |
+| `/admin/enrollment.pdf`, `/admin/students.xlsx`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |
 | `/teacher/classes/{id}/claim` | – | – | ✓ | – | – |
 | `/admin/classes*`, `/admin/students` (read/create/update), `/admin/users` (read) | – | – | – | ✓ | ✓ |
 | `GET /admin/enrollments` (queue, read-only) | – | – | – | ✓ | ✓ |
 | `/admin/enrollments/*/approve`, `/reject`, `approve-bulk` | – | – | – | – | ✓ |
 | `POST/PATCH /admin/users`, `revoke-sessions`, `DELETE /admin/students/{id}`, `GET /admin/audit` | – | – | – | – | ✓ |
+| `GET/PUT /safety/students/{id}` | – | own | own + children they teach (read) | ✓ | ✓ |
+| `GET /safety/classes/{id}` | – | – | own | ✓ | ✓ |
+| `GET /school-info` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PUT /school-info` | – | – | – | – | ✓ |
+| `GET /admin/insights` | – | – | – | ✓ (no tuition) | ✓ |
+| `GET /announcements` | – | ✓ | ✓ | ✓ | ✓ |
+| `POST/PUT/DELETE /announcements*`, `GET /announcements/audiences` | – | – | own classes, own posts | ✓ | ✓ |
+| `/admin/unlinked-students`, `/admin/students/{id}/link` | – | – | – | ✓ | ✓ |
+| `GET /calendar`, `GET /calendar.ics` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `/calendar/dates`, `/calendar/events*` | – | – | – | ✓ | ✓ |
+| `/me/absences*`, `/me/homework*`, `/me/payments/{id}/notice`, `/me/receipts.pdf` | – | own | own | own | own |
+| `GET /absences` | – | – | own classes | ✓ | ✓ |
+| `GET /events`, `/events/items/{id}/me` | – | ✓ (short names) | ✓ (short names) | ✓ | ✓ |
+| `POST/PUT/DELETE /events*` | – | – | – | ✓ | ✓ |
+| `/me/timesheet*` | – | – | own | – | – |
+| `/timesheets*` | – | – | – | – | ✓ |
+| `GET /admin/reports` | – | – | – | ✓ (no teacher follow-through) | ✓ |
 
 ### Error codes
 
@@ -550,10 +795,17 @@ enrolments with status, and waitlist positions computed with a window function.
 | `CLAIM_LOCKED` | 403 | Staff assigned this class; the teacher can't drop it |
 | `CAPACITY_BELOW_ENROLLED` | 409 | New capacity is below seats held |
 | `STUDENT_PERIOD_CONFLICT` / `TEACHER_PERIOD_CONFLICT` | 409 | A period change would double-book; `details` names who |
+| `NOT_IN_CLASS` | 409 | Attendance for a child who no longer holds a seat in the class |
+| `FUTURE_DATE` | 422 | Attendance for a date that hasn't come yet |
+| `INVALID_RANGE` | 422 | Report dates out of order or more than a year apart |
+| `SPOTS_FULL` / `SPOTS_TAKEN` / `DAY_PASSED` | 409 | Event sheets: no spots left; people already signed up for that line; the event is over |
+| `MONTH_CLOSED` / `HOURS_CHANGED` / `TOO_MANY_HOURS` | 409 | Teacher hours: a payment was entered; the hours changed meanwhile; over 24 hours in a day |
+| `ALREADY_MARKED` | 409 | A reported absence can't be cancelled once it's on the attendance sheet |
 | `LAST_PRINCIPAL` | 409 | Refusing to remove the last Principal |
 | `EMAIL_TAKEN` | 409 | Address already has an account |
 | `INVALID_TEACHER` / `INVALID_FAMILY` | 422 | Not a user who can hold that role |
 | `INVALID_CODE` / `TOO_MANY_ATTEMPTS` / `INVALID_TOKEN` | 400/429 | Code flow |
+| `CODE_REQUIRED` | 403 | Correct password on a staff account; a login code was emailed. Send the login again with `code` |
 | `INVALID_CREDENTIALS` / `ACCOUNT_DISABLED` | 401/403 | Login |
 | `ACCOUNT_EXISTS` | 409 | Sign-up completion for an active account |
 | `RATE_LIMITED` | 429 | Too many requests |
@@ -579,6 +831,8 @@ for production.
 | `APP_BASE_URL` | `http://localhost:5173` | Used in email links |
 | `ALLOWED_ORIGINS` | localhost trio | Comma-separated. Must match the address bar exactly |
 | `COOKIE_SECURE` | `false` | `true` in production; switches the cookie to `__Host-` |
+| `STAFF_LOGIN_CODES` | `true` | The Principal and Management also enter an emailed code. If email breaks they can't log in: set `false`, fix it, set it back |
+| `BACKUP_KEEP_DAYS` | `14` | Days of daily backups kept |
 | `SESSION_TTL_DAYS` | `30` | |
 | `SESSION_TOUCH_INTERVAL_SECONDS` | `300` | |
 | `CODE_TTL_MINUTES` | `15` | |
@@ -665,13 +919,13 @@ That person then signs up normally with the same address to set a password, keep
 
 ### Backups
 
-```bash
-./scripts/backup-db.sh                  # gzipped pg_dump into backups/, 14-day retention
-# 15 3 * * * cd /srv/alhidaya && ./scripts/backup-db.sh >> backups/backup.log 2>&1
-```
+The `backup` service writes a gzipped dump to `backups/` every day and keeps `BACKUP_KEEP_DAYS` days.
+`docker compose logs backup` shows each one, or `BACKUP FAILED`. `./scripts/backup-db.sh` makes one on
+demand. In development the service is off (`--profile backup` turns it on).
 
 Copy the dumps off the machine. A backup that only exists on the server it protects is not a
-backup. Restore instructions are in the script's header.
+backup. The files hold children's and payment records, so
+keep the copies private. Restore steps are at the top of `scripts/backup-loop.sh`; practise them once.
 
 ### Updating
 
@@ -710,8 +964,8 @@ Known and deliberate:
   only. Do a manual pass over the four roles before a release.
 - **Polling, not push.** Roughly one request per 7 s per open tab. Fine for hundreds of families;
   add ETags or a data-version counter before thousands.
-- **One term.** There is no school-year model, so the data is for the current term. Archiving
-  means taking a dump and clearing the tables.
+- **One year at a time.** The database holds the current year; the yearly reset keeps earlier years
+  only as PDFs.
 - **No CSV export** of the approval queue yet.
 - **Fonts load from Google's CDN** (`index.html`). If it's blocked, the site falls back to system
   fonts — it works, it just looks different. Self-hosting is a small job.

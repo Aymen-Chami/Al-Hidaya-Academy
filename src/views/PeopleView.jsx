@@ -2,26 +2,113 @@
 // or deactivates people (the server enforces this). A prepared account is activated when the
 // person signs up with that email — they keep the role set here.
 import { useCallback, useId, useState } from "react";
-import { MailPlus, ShieldAlert, UserPlus, Users } from "lucide-react";
+import { FileUp, MailPlus, ShieldAlert, UserPlus, Users } from "lucide-react";
 import { adminApi } from "../api/endpoints";
 import { ROLE_LABELS, isPrincipal, useAuth } from "../auth/context";
-import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented } from "../components/ui";
+import DataTable from "../components/DataTable";
+import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, SearchField, Segmented } from "../components/ui";
 import { useAction, useDebounced, useResource } from "../lib/hooks";
 import { formatDate, fullName } from "../lib/domain";
-import { cx } from "../lib/cx";
+import UnlinkedChildren from "../components/UnlinkedChildren";
 
 const ROLES = ["family", "teacher", "management", "principal"];
 
-export default function PeopleView({ notify }) {
+export default function PeopleView({ notify, navigate, params }) {
   const { user } = useAuth();
   const principal = isPrincipal(user);
   const [role, setRole] = useState("all");
   const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(params.has("add"));
   const q = useDebounced(query.trim(), 250);
   const fetcher = useCallback(() => adminApi.users({ role: role === "all" ? undefined : role, q: q || undefined }), [role, q]);
   const res = useResource(fetcher, { interval: 0 });
   const { run, busy } = useAction(notify);
   const searchId = useId();
+
+  const columns = [
+    {
+      key: "name",
+      label: "Name",
+      brief: true,
+      value: fullName,
+      render: (u) => (
+        <strong>
+          {fullName(u)}
+          {u.id === user.id && <span className="person__you">You</span>}
+        </strong>
+      ),
+    },
+    { key: "email", label: "Email", value: (u) => u.email, render: (u) => <a href={`mailto:${u.email}`}>{u.email}</a> },
+    { key: "phone", label: "Phone", render: (u) => u.phone && <a href={`tel:${u.phone}`}>{u.phone}</a> },
+    {
+      key: "role",
+      label: "Role",
+      value: (u) => ROLES.indexOf(u.role),
+      render: (u) =>
+        principal && u.id !== user.id ? (
+          <select
+            className="input input--sm"
+            aria-label={`Role for ${fullName(u)}`}
+            value={u.role}
+            disabled={busy === `role-${u.id}`}
+            onChange={(e) =>
+              run(`role-${u.id}`, () => adminApi.updateUser(u.id, { role: e.target.value }), {
+                success: `${u.first_name} is now ${ROLE_LABELS[e.target.value].toLowerCase()}.`,
+                after: res.reload,
+              })
+            }
+          >
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABELS[r]}
+              </option>
+            ))}
+          </select>
+        ) : (
+          ROLE_LABELS[u.role]
+        ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      brief: true,
+      value: (u) => (!u.is_active ? 2 : u.activated ? 0 : 1),
+      render: (u) =>
+        !u.is_active ? (
+          <Pill>Deactivated</Pill>
+        ) : u.activated ? (
+          <Pill tone="success">Active</Pill>
+        ) : (
+          <span title="They haven't signed up with this email yet">
+            <Pill tone="warning">
+              <MailPlus size={12} aria-hidden="true" />
+              Invited
+            </Pill>
+          </span>
+        ),
+    },
+    { key: "joined", label: "Joined", value: (u) => u.created_at, render: (u) => formatDate(u.created_at) },
+    principal && {
+      key: "actions",
+      label: "",
+      end: true,
+      render: (u) =>
+        u.id !== user.id && (
+          <ActionButton
+            className={u.is_active ? "btn btn--danger-ghost btn--sm" : "btn btn--ghost btn--sm"}
+            busy={busy === `active-${u.id}`}
+            onClick={() =>
+              run(`active-${u.id}`, () => adminApi.updateUser(u.id, { is_active: !u.is_active }), {
+                success: u.is_active ? `${u.first_name} was deactivated and signed out.` : `${u.first_name} was reactivated.`,
+                after: res.reload,
+              })
+            }
+          >
+            {u.is_active ? "Deactivate" : "Reactivate"}
+          </ActionButton>
+        ),
+    },
+  ].filter(Boolean);
 
   return (
     <div className="page">
@@ -30,21 +117,28 @@ export default function PeopleView({ notify }) {
         icon={Users}
         title="Accounts"
         description="Families, teachers and staff. Add a teacher here, then they sign up with the same email to set a password."
+        actions={
+          principal && (
+            <>
+              <button type="button" className="btn btn--ghost" onClick={() => navigate("import")}>
+                <FileUp size={16} aria-hidden="true" />
+                Import from Excel
+              </button>
+              <button type="button" className="btn btn--primary" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
+                <UserPlus size={16} aria-hidden="true" />
+                Add account
+              </button>
+            </>
+          )
+        }
       />
 
-      {principal ? (
-        <section className="panel" aria-labelledby="new-account-title">
-          <div className="panel__header">
-            <span className="panel__icon" aria-hidden="true">
-              <UserPlus size={20} />
-            </span>
-            <div>
-              <h2 id="new-account-title" className="panel__title">
-                Add an account
-              </h2>
-              <p className="panel__subtitle">We'll email them an invitation to finish signing up.</p>
-            </div>
-          </div>
+      {adding && (
+        <section className="panel section-gap" aria-labelledby="new-account-title">
+          <h2 id="new-account-title" className="panel__title">
+            Add an account
+          </h2>
+          <p className="panel__subtitle section-gap--sm">We'll email them an invitation to finish signing up.</p>
           <NewAccountForm
             busy={busy === "create"}
             onSubmit={(values) =>
@@ -55,12 +149,14 @@ export default function PeopleView({ notify }) {
             }
           />
         </section>
-      ) : (
+      )}
+      {!principal && (
         <p className="notice">
-          <ShieldAlert size={18} aria-hidden="true" />
-          Only the Principal can add accounts or change roles.
+          <ShieldAlert size={18} aria-hidden="true" /> Only the Principal can add accounts or change roles.
         </p>
       )}
+
+      <UnlinkedChildren notify={notify} />
 
       <div className="queue-toolbar">
         <Segmented
@@ -81,76 +177,7 @@ export default function PeopleView({ notify }) {
           Try another name, email or role.
         </EmptyState>
       ) : (
-        <ul className="people-list">
-          {res.data.map((u) => (
-            <li key={u.id} className={cx("person", !u.is_active && "person--inactive")}>
-              <span className="person__avatar" aria-hidden="true">
-                {u.first_name[0]}
-                {u.last_name[0]}
-              </span>
-              <div className="person__main">
-                <p className="person__name">
-                  {fullName(u)}
-                  {u.id === user.id && <span className="person__you">You</span>}
-                </p>
-                <p className="person__meta">
-                  <a href={`mailto:${u.email}`}>{u.email}</a>
-                  {u.phone ? ` · ${u.phone}` : ""} · joined {formatDate(u.created_at)}
-                </p>
-              </div>
-              <div className="person__tags">
-                {!u.activated && (
-                  <span className="status-pill status-pill--warning" title="They haven't signed up with this email yet">
-                    <MailPlus size={12} aria-hidden="true" />
-                    Invited
-                  </span>
-                )}
-                {!u.is_active && <span className="status-pill status-pill--neutral">Deactivated</span>}
-              </div>
-              <div className="person__controls">
-                {principal && u.id !== user.id ? (
-                  <>
-                    <label className="sr-only" htmlFor={`role-${u.id}`}>
-                      Role for {fullName(u)}
-                    </label>
-                    <select
-                      id={`role-${u.id}`}
-                      className="input input--sm"
-                      value={u.role}
-                      disabled={busy === `role-${u.id}`}
-                      onChange={(e) =>
-                        run(`role-${u.id}`, () => adminApi.updateUser(u.id, { role: e.target.value }), {
-                          success: `${u.first_name} is now ${ROLE_LABELS[e.target.value].toLowerCase()}.`,
-                          after: res.reload,
-                        })
-                      }
-                    >
-                      {ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABELS[r]}
-                        </option>
-                      ))}
-                    </select>
-                    <ActionButton
-                      className={u.is_active ? "btn btn--danger-ghost btn--sm" : "btn btn--ghost btn--sm"}
-                      busy={busy === `active-${u.id}`}
-                      onClick={() =>
-                        run(`active-${u.id}`, () => adminApi.updateUser(u.id, { is_active: !u.is_active }), {
-                          success: u.is_active ? `${u.first_name} was deactivated and signed out.` : `${u.first_name} was reactivated.`,
-                          after: res.reload,
-                        })
-                      }
-                    >
-                      {u.is_active ? "Deactivate" : "Reactivate"}
-                    </ActionButton>
-                  </>
-                ) : (
-                  <span className="status-pill status-pill--info">{ROLE_LABELS[u.role]}</span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <DataTable label="Accounts" columns={columns} rows={res.data} initialSort="name" rowLabel={fullName} rowClass={(u) => !u.is_active && "is-inactive"} />
       )}
     </div>
   );

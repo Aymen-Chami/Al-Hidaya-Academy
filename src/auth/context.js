@@ -13,11 +13,4 @@ export const isAdmin = (user) => !!user && ADMIN_ROLES.includes(user.role);
 export const isPrincipal = (user) => user?.role === "principal";
 export const isTeacher = (user) => user?.role === "teacher";
 
-// Where each role lands after logging in.
-export function homeRouteFor(user) {
-  if (isAdmin(user)) return "manage";
-  if (isTeacher(user)) return "teacher";
-  return "";
-}
-
 export const ROLE_LABELS = { family: "Family", teacher: "Teacher", management: "Management", principal: "Principal" };

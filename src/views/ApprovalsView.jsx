@@ -8,6 +8,7 @@ import { isPrincipal, useAuth } from "../auth/context";
 import { ActionButton, EmptyState, ErrorState, LoadingState, PageHeader, PeriodMedallion, Segmented, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { formatDate, fullName, periodLabel, plural } from "../lib/domain";
+import RemovalRequests from "../components/RemovalRequests";
 import { cx } from "../lib/cx";
 
 const FILTERS = [
@@ -73,6 +74,8 @@ export default function ApprovalsView({ notify, onChanged }) {
           Only the Principal can approve or decline requests. You can see the queue here.
         </p>
       )}
+
+      {principal && <RemovalRequests notify={notify} onChanged={onChanged} />}
 
       <div className="queue-toolbar">
         <Segmented

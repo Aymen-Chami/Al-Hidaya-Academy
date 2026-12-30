@@ -9,6 +9,7 @@ from app.schemas.family import (
     EnrollmentCreatedOut,
     EnrollmentCreateIn,
     OverviewOut,
+    RemovalOut,
     StudentIn,
     StudentOut,
     StudentUpdateIn,
@@ -52,11 +53,18 @@ async def update_student(student_id: int, body: StudentUpdateIn, user: CurrentUs
     return await _own_student(session, user, student_id)
 
 
-@router.delete("/me/students/{student_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_student(student_id: int, user: CurrentUser) -> None:
-    """Removes the child and all their enrollments/waitlist entries (freed seats go to the waitlist)."""
+@router.delete("/me/students/{student_id}")
+async def remove_student(student_id: int, user: CurrentUser) -> RemovalOut:
+    """Removes the child and their enrollments (freed seats go to the waitlist). A child with
+    attendance or progress is only removed once the Principal agrees."""
     async with engine_tx() as tx:
-        await people.delete_student(tx, actor(user), student_id, as_staff=False)
+        return RemovalOut(removed=await people.family_remove_student(tx, actor(user), student_id))
+
+
+@router.delete("/me/students/{student_id}/removal-request", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel_removal_request(student_id: int, user: CurrentUser) -> None:
+    async with engine_tx() as tx:
+        await people.cancel_removal(tx, actor(user), student_id)
 
 
 @router.get("/me/overview")

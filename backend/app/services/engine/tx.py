@@ -16,11 +16,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import insert, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
 from app.db.session import get_db
-from app.models import User, audit_t, outbox_t
+from app.models import User, audit_t, outbox_t, reminders_sent_t
 from app.models.enums import Role
 from app.services.notify.outbox import outbox_row, wake_outbox
 
@@ -86,3 +87,9 @@ async def engine_tx() -> AsyncIterator[EngineTx]:
         await tx._flush()
     if tx._emails:
         wake_outbox()
+
+
+async def first_time(tx: EngineTx, key: str) -> bool:
+    """True the first time a one-off reminder's key is seen; remembers it in the same transaction."""
+    stmt = pg_insert(reminders_sent_t).values(key=key, created_at=clock.utcnow()).on_conflict_do_nothing()
+    return (await tx.session.execute(stmt.returning(reminders_sent_t.c.key))).first() is not None

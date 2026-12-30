@@ -83,7 +83,7 @@ async def signup_complete(body: SignupCompleteIn, request: Request, response: Re
 
 @router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response, session: SessionDep) -> MeOut:
-    user, token = await flows.login(session, body.email, body.password, request.headers.get("user-agent"))
+    user, token = await flows.login(session, body.email, body.password, request.headers.get("user-agent"), body.code)
     _set_session_cookie(response, token)
     return MeOut.model_validate(user)
 

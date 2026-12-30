@@ -14,16 +14,21 @@ send-test-email --to E
 import argparse
 import asyncio
 import sys
+from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
+from app.core import clock
 from app.core.config import get_settings
+from app.core.school_year import school_year_of
 from app.core.security import hash_password
 from app.db.session import get_db
-from app.models import User, users_t
-from app.models.enums import Period, Role
-from app.services.engine import classes, enrollments, people, waitlist
+from app.models import User, answers_t, school_events_t, school_info_t, users_t
+from app.models.enums import EventKind, ItemKind, Period, Role, StarReason, ThreadKind, TuitionPlan
+from app.services.engine import classes, enrollments, events, messages, people, progress, timesheets, tuition, waitlist
+from app.services.engine import queries as q
 from app.services.engine.invariants import check_invariants
+from app.services.engine.newsletter import last_sunday, save_newsletter
 from app.services.engine.tx import SYSTEM, Actor, engine_tx
 from app.services.notify.backends import get_backend
 from app.services.notify.worker import OutboxWorker
@@ -132,11 +137,114 @@ async def seed(password: str) -> int:
             tx, children[0][0], student_id=children[0][1], class_id=class_ids[2]
         )
         await enrollments.approve(tx, principal, first_enrollment)
+        await seed_portal(tx, principal, staff, families, class_ids, children)
 
+    print("Principal and manager logins also ask for a code: read it at http://localhost:8025")
     print("Seeded demo data. Every account's password is:", password)
     for label, u in [*staff.items(), *((f"family{i + 1}", f) for i, f in enumerate(families))]:
         print(f"  {label:10} {u.email:26} {u.role}")
     return 0
+
+
+DEMO_ANSWERS = [
+    ("What are the school hours?", "Demo answer: classes run on Sundays from 10:00 am to 1:00 pm."),
+    ("What does the school teach?", "Demo answer: Qur'an, Arabic, Seerah, manners and daily duas."),
+    (
+        "How do I register my child?",
+        "Create an account, add your child, then pick a class on the sign-up sheet. "
+        "The Principal approves each request.",
+    ),
+    ("How can I pay tuition?", "Demo answer: cash, Zelle, PayPal, card or check. See the Payments page for details."),
+]
+
+
+async def seed_portal(tx, principal, staff, families, class_ids, children) -> None:
+    """Fees, answers, stars and a message, so every screen has something to show."""
+    teacher = Actor(id=staff["t1"].id, role=Role.TEACHER)
+    quran, (parent, zaid), (_, hana) = class_ids[0], children[0], children[1]
+    for _, sid in children[:3]:
+        enrollment = (await q.active_in_class(tx, sid, quran))["id"]
+        await enrollments.approve(tx, principal, enrollment)
+    year = school_year_of(clock.school_today())
+    await tuition.save_settings(
+        tx,
+        principal,
+        {
+            "monthly_cents": 5000,
+            "quarterly_cents": 14000,
+            "sibling_discount_percent": 20,
+            "due_day": 5,
+            "first_month": max(year.start, clock.school_today().replace(day=1)),
+            "last_month": date(year.end.year, 6, 1),
+            "remind_days_before": 3,
+            "remind_days_before_quarterly": 14,
+            "reminders_on": True,
+            "instructions": "Demo: Zelle to office@example.com, or bring cash or a check on Sunday.",
+        },
+    )
+    await tuition.set_plan(tx, principal, families[1].id, TuitionPlan.QUARTERLY)
+    await tx.session.execute(
+        insert(answers_t), [{"question": question, "answer": answer} for question, answer in DEMO_ANSWERS]
+    )
+    reading = await progress.add_skill(tx, teacher, quran, "Reading")
+    memorization = await progress.add_skill(tx, teacher, quran, "Memorization: Juz Amma")
+    for skill, level in ((reading, 1), (reading, 2), (memorization, 3)):
+        await progress.set_level(tx, teacher, skill, zaid, level, None)
+    for sid, stars, reason in ((zaid, 5, StarReason.CLASSWORK), (zaid, 4, StarReason.BEHAVIOR), (hana, 3, "behavior")):
+        await progress.give_stars(tx, teacher, quran, sid, stars, reason)
+    await progress.add_comment(tx, teacher, quran, zaid, "Zaid listens well and is reading with more confidence.")
+    await people.save_safety(
+        tx,
+        parent,
+        zaid,
+        {
+            "allergies": "Demo: peanut allergy, carries an EpiPen",
+            "contact1_name": "Yasmin Ahmed (aunt)",
+            "contact1_phone": "206-555-0100",
+            "contact2_name": "",
+            "contact2_phone": "",
+            "pickup": "Parents or aunt",
+        },
+        as_staff=False,
+    )
+    walk_in = await people.create_student(tx, principal, family_id=None, first_name="Sara", last_name="Noor")
+    await enrollments.staff_enroll(tx, principal, class_id=class_ids[4], student_id=walk_in)
+    await messages.start_thread(
+        tx,
+        parent,
+        kind=ThreadKind.TEACHER,
+        teacher_id=staff["t1"].id,
+        subject="Practice at home",
+        body="Assalamu alaikum, which surah should Zaid practice this week?",
+    )
+    today = clock.school_today()
+    await save_newsletter(
+        tx, teacher, quran, last_sunday(today), "We read Surah Al-Asr together.", "Demo: read Surah Al-Asr twice a day."
+    )
+    dates = {"first_day": date(year.start.year, 9, 13), "last_day": date(year.end.year, 6, 13)}
+    await tx.session.execute(insert(school_info_t).values(id=1, class_times="", address="", contact="", **dates))
+    soon = last_sunday(today) + timedelta(days=21)
+    demo = {"details": "", "first_day": soon, "last_day": soon}
+    await tx.session.execute(
+        insert(school_events_t),
+        [
+            {**demo, "kind": EventKind.NO_CLASS, "title": "Demo: long weekend"},
+            {**demo, "kind": EventKind.EXAM, "title": "Demo: midterm", "first_day": soon + timedelta(days=7)}
+            | {"last_day": soon + timedelta(days=7)},
+        ],
+    )
+    lines = (("bring", "Snacks", 4), ("bring", "Paper plates and cups", 1), ("help", "Set up tables", 3))
+    sheet = {
+        "title": "Demo: family potluck",
+        "details": "After class in the main hall. No nuts, please.",
+        "day": soon + timedelta(days=7),
+        "items": [{"id": None, "kind": ItemKind(k), "name": n, "spots": spots} for k, n, spots in lines],
+    }
+    await events.create(tx, principal, sheet)
+    await timesheets.set_access(tx, principal, teacher.id, True)
+    for sunday in (last_sunday(today), last_sunday(today) - timedelta(days=7)):
+        entry = {"day": sunday, "minutes": 180, "note": "Teaching"}
+        await timesheets.save_entry(tx, teacher, None, entry)
 
 
 async def invariants() -> int:

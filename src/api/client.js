@@ -27,7 +27,35 @@ function parse(text) {
   }
 }
 
-export async function request(path, { method = "GET", body, query, signal } = {}) {
+// Fetches a file and hands it to the browser to save. Errors are thrown like request()'s.
+export async function downloadFile(path, query, fallbackName) {
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}?${new URLSearchParams(query)}`, { credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, "NETWORK", "Can't reach the server. Check your connection and try again.");
+  }
+  if (!res.ok) {
+    const err = parse(await res.text())?.error;
+    if (res.status === 401) authEvents.dispatchEvent(new Event("unauthorized"));
+    throw new ApiError(res.status, err?.code || `HTTP_${res.status}`, err?.message || "We couldn't make that file. Please try again.");
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return name;
+}
+
+// Sends a file as the raw request body.
+export const uploadFile = (path, file, query) => request(path, { method: "POST", file, query });
+
+export async function request(path, { method = "GET", body, file, query, signal } = {}) {
   let url = BASE + path;
   if (query) {
     const params = new URLSearchParams();
@@ -43,8 +71,8 @@ export async function request(path, { method = "GET", body, query, signal } = {}
     res = await fetch(url, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: file ? { Accept: "application/json", "Content-Type": "application/octet-stream" } : body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal,
     });
   } catch (e) {

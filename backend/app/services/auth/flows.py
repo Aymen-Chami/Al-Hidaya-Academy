@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.errors import DomainError
 from app.core.security import burn_password_check, hash_password, verify_password
 from app.models import User, users_t
-from app.models.enums import CodePurpose
+from app.models.enums import LOGIN_CODE_ROLES, CodePurpose
 from app.services.auth import codes, sessions
 from app.services.notify.outbox import enqueue_email, wake_outbox
 
@@ -113,7 +113,32 @@ def _backoff_remaining(user: User) -> int:
     return max(0, int(remaining.total_seconds()))
 
 
-async def login(session: AsyncSession, email: str, password: str, user_agent: str | None) -> tuple[User, str]:
+async def _require_login_code(session: AsyncSession, email: str, code: str | None) -> None:
+    """The second step for staff: a one-time code sent to their email, asked for only once the
+    password was right. Raises CODE_REQUIRED (after sending one) until a valid code comes along."""
+    if code is not None:
+        token = await codes.verify_code(session, email, CodePurpose.LOGIN, code)
+        await codes.consume_completion_token(session, token, CodePurpose.LOGIN)
+        return
+    try:
+        await codes.check_rate_limit(session, email, CodePurpose.LOGIN)
+    except DomainError as exc:
+        # Within the cooldown the code already sent still works, so just ask for it.
+        if not (exc.details and "retry_after" in exc.details):
+            raise
+    else:
+        new = await codes.issue_code(session, email, CodePurpose.LOGIN)
+        await enqueue_email(session, email, "login_code", {"code": new, "ttl_minutes": get_settings().code_ttl_minutes})
+        await session.commit()
+        wake_outbox()
+    raise DomainError(
+        "CODE_REQUIRED", "We've emailed you a 6-digit code. Enter it to finish logging in.", status_code=403
+    )
+
+
+async def login(
+    session: AsyncSession, email: str, password: str, user_agent: str | None, code: str | None = None
+) -> tuple[User, str]:
     email = normalize_email(email)
     user = await _user_by_email(session, email)
     if user is None or user.password_hash is None:
@@ -140,6 +165,8 @@ async def login(session: AsyncSession, email: str, password: str, user_agent: st
         raise DomainError(
             "ACCOUNT_DISABLED", "This account has been disabled. Contact the school office.", status_code=403
         )
+    if get_settings().staff_login_codes and user.role in LOGIN_CODE_ROLES:
+        await _require_login_code(session, email, code)
     user.failed_login_count = 0
     user.last_failed_login_at = None
     if new_hash:

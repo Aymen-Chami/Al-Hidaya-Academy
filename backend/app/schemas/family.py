@@ -20,6 +20,11 @@ class StudentOut(Schema):
     first_name: str
     last_name: str
     created_at: datetime
+    removal_requested_at: datetime | None
+
+
+class RemovalOut(Schema):
+    removed: bool  # False: the child has school records, so the Principal was asked
 
 
 class FamilyEnrollmentOut(Schema):

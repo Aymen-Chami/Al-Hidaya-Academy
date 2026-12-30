@@ -88,7 +88,8 @@ export function useAction(notify) {
       setBusy(key);
       try {
         const result = await action();
-        if (success) notify(typeof success === "function" ? success(result) : success);
+        const text = typeof success === "function" ? success(result) : success;
+        if (text) notify(text);
         return result;
       } catch (e) {
         notify(e.message || "That didn't work. Please try again.", "error");
@@ -105,25 +106,27 @@ export function useAction(notify) {
   return { run, busy };
 }
 
-// Tiny hash router: "#/manage" -> "manage". Survives refreshes; no dependency needed.
+// Tiny hash router: "#/attendance?class=4" -> ["attendance", navigate, params]. Survives refreshes
+// and works with the browser's Back button; no dependency needed.
 export function useHashRoute() {
-  const read = () => window.location.hash.replace(/^#\/?/, "").split("?")[0];
-  const [route, setRoute] = useState(read);
+  const read = () => window.location.hash.replace(/^#\/?/, "");
+  const [target, setTarget] = useState(read);
 
   useEffect(() => {
-    const onHash = () => setRoute(read());
+    const onHash = () => setTarget(read());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   const navigate = useCallback((next) => {
-    const target = `#/${next}`;
-    if (window.location.hash !== target) window.location.hash = target;
-    else setRoute(next);
+    const hash = `#/${next}`;
+    if (window.location.hash !== hash) window.location.hash = hash;
+    else setTarget(next);
     window.scrollTo({ top: 0 });
   }, []);
 
-  return [route, navigate];
+  const [route, query = ""] = target.split("?");
+  return [route, navigate, new URLSearchParams(query)];
 }
 
 // Debounce a changing value (search-as-you-type).

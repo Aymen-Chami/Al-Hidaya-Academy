@@ -4,7 +4,7 @@
 import { useEffect, useId, useState } from "react";
 import { ArrowLeft, ArrowRight, KeyRound, LogIn, MailCheck, ShieldCheck, UserPlus } from "lucide-react";
 import { authApi } from "../api/endpoints";
-import { homeRouteFor, useAuth } from "../auth/context";
+import { useAuth } from "../auth/context";
 import { ActionButton } from "../components/ui";
 import { cx } from "../lib/cx";
 
@@ -49,6 +49,7 @@ function LoginForm({ navigate, next }) {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState(null); // null until the server asks staff for one
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const errorId = useId();
@@ -58,13 +59,48 @@ function LoginForm({ navigate, next }) {
     setBusy(true);
     setError("");
     try {
-      const me = await login(email, password);
-      navigate(next ?? homeRouteFor(me));
+      await login(email, password, code || null);
+      navigate(next ?? "home");
     } catch (err) {
-      setError(err.message);
+      if (err.code === "CODE_REQUIRED") setCode("");
+      else setError(err.message);
       setBusy(false);
     }
   };
+
+  if (code !== null) {
+    return (
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <p className="auth-form__note">
+          Staff accounts need one more step. We emailed a 6-digit code to <strong>{email}</strong>. It expires in 15 minutes.
+          {import.meta.env.DEV && " (Development: see localhost:8025.)"}
+        </p>
+        <TextField
+          key="code"
+          label="6-digit code"
+          value={code}
+          onChange={(v) => setCode(v.replace(/\D/g, "").slice(0, 6))}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          className="input--code"
+          invalid={!!error}
+          describedBy={error ? errorId : undefined}
+          autoFocus
+        />
+        {error && <FormError id={errorId}>{error}</FormError>}
+        <ActionButton type="submit" className="btn btn--cta btn--block" busy={busy} disabled={code.length !== 6}>
+          Log in
+          <ArrowRight className="btn__arrow" size={18} aria-hidden="true" />
+        </ActionButton>
+        <div className="auth-links">
+          <button type="button" className="btn btn--link" onClick={() => (setCode(null), setError(""))}>
+            <ArrowLeft size={14} aria-hidden="true" />
+            Start again or get a new code
+          </button>
+        </div>
+      </form>
+    );
+  }
 
   return (
     <form className="auth-form" onSubmit={submit} noValidate>
@@ -151,7 +187,7 @@ function CodeFlow({ kind, navigate, notify }) {
         : await authApi.resetComplete(token, fields.password);
       setUser(me);
       notify(isSignup ? `Welcome, ${me.first_name}! Add your child to get started.` : "Password updated — you're logged in.");
-      navigate(homeRouteFor(me));
+      navigate("home");
     });
 
   const set = (key) => (value) => setFields((f) => ({ ...f, [key]: value }));

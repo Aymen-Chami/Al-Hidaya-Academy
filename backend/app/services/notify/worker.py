@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 
 LEASE = timedelta(minutes=5)
 HOUSEKEEPING_EVERY = timedelta(hours=1)
+SCHEDULED_EVERY = timedelta(minutes=5)
 
 
 def _backoff(attempts: int) -> timedelta:
@@ -35,6 +36,7 @@ class OutboxWorker:
         self.backend = backend or get_backend()
         self._wake = asyncio.Event()
         self._last_housekeeping = None
+        self._last_scheduled = None
 
     def wake(self) -> None:
         self._wake.set()
@@ -101,6 +103,9 @@ class OutboxWorker:
             )
 
     async def run_forever(self) -> None:
+        # Imported here: the jobs use the engine, which itself imports the outbox.
+        from app.services.notify.scheduled import run_scheduled
+
         register_wake_callback(self.wake)
         try:
             while True:
@@ -110,6 +115,9 @@ class OutboxWorker:
                     if self._last_housekeeping is None or now - self._last_housekeeping > HOUSEKEEPING_EVERY:
                         await self.housekeeping()
                         self._last_housekeeping = now
+                    if self._last_scheduled is None or now - self._last_scheduled > SCHEDULED_EVERY:
+                        self._last_scheduled = now
+                        await run_scheduled()
                 except Exception:
                     log.exception("Outbox worker iteration failed")
                     sent = 0

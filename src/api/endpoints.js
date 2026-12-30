@@ -1,5 +1,5 @@
 // One function per backend endpoint (FastAPI, /api/v1). Grouped by audience.
-import { request } from "./client";
+import { downloadFile, request, uploadFile } from "./client";
 
 const post = (path, body) => request(path, { method: "POST", body: body ?? {} });
 const patch = (path, body) => request(path, { method: "PATCH", body });
@@ -8,7 +8,7 @@ const del = (path) => request(path, { method: "DELETE" });
 
 export const authApi = {
   me: () => request("/auth/me"),
-  login: (email, password) => post("/auth/login", { email, password }),
+  login: (email, password, code = null) => post("/auth/login", { email, password, code }),
   logout: () => post("/auth/logout"),
   signupRequestCode: (email) => post("/auth/signup/request-code", { email }),
   signupVerifyCode: (email, code) => post("/auth/signup/verify-code", { email, code }),
@@ -29,8 +29,11 @@ export const familyApi = {
   students: () => request("/me/students"),
   addStudent: (first_name, last_name) => post("/me/students", { first_name, last_name }),
   updateStudent: (id, fields) => patch(`/me/students/${id}`, fields),
+  // -> { removed }: false means the child has school records and the Principal was asked instead
   removeStudent: (id) => del(`/me/students/${id}`),
+  cancelRemoval: (id) => del(`/me/students/${id}/removal-request`),
   overview: () => request("/me/overview"),
+  attendance: () => request("/me/attendance"),
   enroll: (student_id, class_id) => post("/enrollments", { student_id, class_id }),
   drop: (enrollmentId) => del(`/enrollments/${enrollmentId}`),
   joinWaitlist: (student_id, class_id) => post("/waitlist", { student_id, class_id }),
@@ -42,6 +45,27 @@ export const teacherApi = {
   classes: () => request("/teacher/classes"),
   claim: (classId) => post(`/teacher/classes/${classId}/claim`),
   dropClaim: (classId) => del(`/teacher/classes/${classId}/claim`),
+};
+
+// Teachers get the classes they teach; Management and the Principal get every class.
+export const attendanceApi = {
+  classes: (day) => request("/attendance/classes", { query: { day } }),
+  sheet: (classId) => request(`/attendance/classes/${classId}`),
+  // marks: [{ student_id, status }], status null = clear the mark. day: "YYYY-MM-DD".
+  save: (classId, day, marks) => put(`/attendance/classes/${classId}/days/${day}`, { marks }),
+  // query: { start, end, quarter?, class_id? }
+  report: (query) => downloadFile("/attendance/report.pdf", query, "attendance.pdf"),
+};
+
+// Principal only: start a new school year.
+export const yearApi = {
+  archives: () => request("/admin/archives"),
+  reset: () => post("/admin/year-reset", { confirm: true }),
+  currentPdfUrl: "/api/v1/admin/enrollment.pdf",
+  currentExcelUrl: "/api/v1/admin/students.xlsx",
+  blankExcelUrl: "/api/v1/admin/students.xlsx?blank=true",
+  archivePdfUrl: (id) => `/api/v1/admin/archives/${id}/pdf`,
+  archiveExcelUrl: (id) => `/api/v1/admin/archives/${id}/xlsx`,
 };
 
 // Management + Principal (some writes are Principal-only; the server enforces it).
@@ -68,4 +92,157 @@ export const adminApi = {
   approve: (id) => post(`/admin/enrollments/${id}/approve`),
   reject: (id, reason) => post(`/admin/enrollments/${id}/reject`, { reason: reason || null }),
   approveBulk: (ids) => post("/admin/enrollments/approve-bulk", { ids }),
+};
+
+// Badge counts for the menu: { messages, payments, newsletters }.
+export const alertsApi = { mine: () => request("/me/alerts") };
+
+// Families see their own charges and receipts; everything else here is Principal only. Amounts are in cents.
+export const tuitionApi = {
+  mine: () => request("/me/payments"),
+  // A parent says they sent money: { amount_cents, method, sent_on, note }
+  sayPaid: (chargeId, fields) => put(`/me/payments/${chargeId}/notice`, fields),
+  withdrawPaid: (chargeId) => del(`/me/payments/${chargeId}/notice`),
+  confirmNotice: (noticeId) => post(`/tuition/notices/${noticeId}/confirm`),
+  rejectNotice: (noticeId) => post(`/tuition/notices/${noticeId}/reject`),
+  // query: { payment_id } or { year }
+  receipt: (query) => downloadFile("/me/receipts.pdf", query, "receipt.pdf"),
+  saveReceiptAddress: (address) => put("/me/receipt-address", { address }),
+  settings: () => request("/tuition/settings"),
+  saveSettings: (fields) => put("/tuition/settings", fields),
+  families: () => request("/tuition/families"),
+  setPlan: (familyId, plan) => put(`/tuition/families/${familyId}/plan`, { plan }),
+  // by: "month" | "quarter"; day: any day in it
+  report: (by, day) => request("/tuition/report", { query: { by, day } }),
+  reportPdf: (by, day) => downloadFile("/tuition/report.pdf", { by, day }, "tuition.pdf"),
+  setAmount: (chargeId, amount_cents) => patch(`/tuition/charges/${chargeId}`, { amount_cents }),
+  pay: (chargeId, fields) => post(`/tuition/charges/${chargeId}/payments`, fields),
+  removePayment: (paymentId) => del(`/tuition/payments/${paymentId}`),
+  // Excel: the list to fill in, and reading it back. Without `save`, nothing is changed.
+  paymentList: (day) => downloadFile("/tuition/payments.xlsx", { day }, "payments.xlsx"),
+  importPayments: (file, day, save) => uploadFile("/tuition/import", file, { day, save }),
+};
+
+export const progressApi = {
+  classSheet: (classId) => request(`/progress/classes/${classId}`),
+  addSkill: (classId, name) => post(`/progress/classes/${classId}/skills`, { name }),
+  removeSkill: (skillId) => del(`/progress/skills/${skillId}`),
+  setLevel: (skillId, student_id, level, note) => post(`/progress/skills/${skillId}/levels`, { student_id, level, note: note || null }),
+  comment: (classId, studentId, body) => post(`/progress/classes/${classId}/students/${studentId}/comments`, { body }),
+  giveStars: (classId, studentId, stars, reason) => post(`/progress/classes/${classId}/students/${studentId}/stars`, { stars, reason }),
+  redeem: (classId, studentId, points, prize) => post(`/progress/classes/${classId}/students/${studentId}/redemptions`, { points, prize }),
+  undo: (kind, id) => del(`/progress/entries/${kind}/${id}`),
+  report: (studentId, start, end) => request(`/students/${studentId}/report`, { query: { start, end } }),
+  reportPdf: (studentId, start, end) => downloadFile(`/students/${studentId}/report.pdf`, { start, end }, "student-report.pdf"),
+};
+
+export const messagesApi = {
+  threads: () => request("/messages"),
+  recipients: () => request("/messages/recipients"),
+  open: (id) => request(`/messages/${id}`),
+  start: (fields) => post("/messages", fields),
+  reply: (id, body) => post(`/messages/${id}/replies`, { body }),
+  oversight: () => request("/messages/oversight"),
+};
+
+export const newsletterApi = {
+  mine: () => request("/me/newsletters"),
+  classes: (sunday) => request("/newsletters", { query: { sunday } }),
+  save: (classId, sunday, fields) => put(`/newsletters/${classId}/${sunday}`, fields),
+};
+
+export const assistantApi = {
+  ask: (question) => post("/assistant/ask", { question }),
+  manage: () => request("/assistant/answers"),
+  addAnswer: (fields) => post("/assistant/answers", fields),
+  updateAnswer: (id, fields) => put(`/assistant/answers/${id}`, fields),
+  removeAnswer: (id) => del(`/assistant/answers/${id}`),
+};
+
+export const safetyApi = {
+  student: (id) => request(`/safety/students/${id}`),
+  save: (id, fields) => put(`/safety/students/${id}`, fields),
+  classList: (classId) => request(`/safety/classes/${classId}`),
+};
+
+export const announcementsApi = {
+  list: () => request("/announcements"),
+  audiences: () => request("/announcements/audiences"),
+  // { title, body } plus either audience (staff only) or class_id
+  post: (fields) => post("/announcements", fields),
+  edit: (id, fields) => put(`/announcements/${id}`, fields),
+  remove: (id) => del(`/announcements/${id}`),
+};
+
+// Children waiting for a decision, and children without a parent account.
+export const childrenAdminApi = {
+  removals: () => request("/admin/removals"),
+  decideRemoval: (studentId, approve) => post(`/admin/removals/${studentId}`, { approve }),
+  unlinked: () => request("/admin/unlinked-students"),
+  link: (studentId, family_id) => post(`/admin/students/${studentId}/link`, { family_id }),
+};
+
+export const importApi = {
+  preview: (file) => uploadFile("/admin/import/preview", file),
+  run: (tables) => post("/admin/import", { tables }),
+  runStudents: (groups) => post("/admin/import/students", { groups }),
+};
+
+// What visitors see on the front page. Anyone can read it; the Principal saves it.
+export const schoolInfoApi = {
+  get: () => request("/school-info"),
+  save: (fields) => put("/school-info", fields),
+};
+
+// Totals for the charts on the staff Home page.
+export const insightsApi = { get: () => request("/admin/insights") };
+
+export const absencesApi = {
+  mine: () => request("/me/absences"),
+  report: (fields) => post("/me/absences", fields),
+  cancel: (id) => del(`/me/absences/${id}`),
+  coming: () => request("/absences"), // teachers: their classes; staff: all
+};
+
+export const calendarApi = {
+  get: () => request("/calendar"),
+  download: () => downloadFile("/calendar.ics", undefined, "al-hidayah-calendar.ics"),
+  feedPath: "/api/v1/calendar.ics",
+  saveDates: (fields) => put("/calendar/dates", fields),
+  add: (fields) => post("/calendar/events", fields),
+  edit: (id, fields) => put(`/calendar/events/${id}`, fields),
+  remove: (id) => del(`/calendar/events/${id}`),
+};
+
+export const homeworkApi = {
+  mine: () => request("/me/homework"),
+  tick: (newsletterId, studentId, done) => put(`/me/homework/${newsletterId}/${studentId}`, { done }),
+};
+
+// Event sign-up sheets. items: [{ id?, kind: "bring" | "help", name, spots }]
+export const eventsApi = {
+  list: () => request("/events"),
+  add: (fields) => post("/events", fields), // plus announce: true to email families
+  edit: (id, fields) => put(`/events/${id}`, fields),
+  remove: (id) => del(`/events/${id}`),
+  signUp: (itemId, note) => put(`/events/items/${itemId}/me`, { note }),
+  stepBack: (itemId) => del(`/events/items/${itemId}/me`),
+};
+
+// Hours and pay: a teacher's own, or every teacher's for the Principal. Nobody else.
+export const timesheetApi = {
+  mine: () => request("/me/timesheet"),
+  add: (fields) => post("/me/timesheet", fields),
+  edit: (id, fields) => put(`/me/timesheet/${id}`, fields),
+  remove: (id) => del(`/me/timesheet/${id}`),
+  month: (month) => request("/timesheets", { query: { month } }),
+  setAccess: (teacherId, enabled) => put(`/timesheets/${teacherId}/access`, { enabled }),
+  setPay: (teacherId, month, fields) => put(`/timesheets/${teacherId}/${month}`, fields),
+  removePay: (teacherId, month) => del(`/timesheets/${teacherId}/${month}`),
+};
+
+export const reportsApi = {
+  get: () => request("/admin/reports"),
+  followUp: () => request("/admin/follow-up-settings"),
+  saveFollowUp: (fields) => put("/admin/follow-up-settings", fields),
 };

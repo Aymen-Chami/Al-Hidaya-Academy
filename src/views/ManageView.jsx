@@ -39,6 +39,7 @@ import {
 import { useAction, useDebounced, useResource } from "../lib/hooks";
 import { PERIODS, fullName, periodLabel, plural, priorityText, splitName } from "../lib/domain";
 import { cx } from "../lib/cx";
+import NewYearPanel from "../components/NewYearPanel";
 
 const CAN_TEACH = ["teacher", "management", "principal"];
 const fetchUsers = () => adminApi.users();
@@ -48,7 +49,7 @@ const fetchUsers = () => adminApi.users();
 const studentMatches = (entry, q) =>
   `${entry.first_name} ${entry.last_name}`.toLowerCase().includes(q) || (entry.family?.email ?? "").toLowerCase().includes(q);
 
-export default function ManageView({ notify }) {
+export default function ManageView({ notify, navigate }) {
   const { user } = useAuth();
   const classesRes = useResource(adminApi.classes, { interval: 10000 });
   const usersRes = useResource(fetchUsers, { interval: 0 });
@@ -226,6 +227,8 @@ export default function ManageView({ notify }) {
           );
         })}
       </div>
+
+      {principal && <NewYearPanel run={run} busy={busy} onReset={reload} navigate={navigate} />}
     </div>
   );
 }
@@ -368,7 +371,7 @@ function AdminClassCard({ cls: c, canUp, canDown, busy, run, reload, principal, 
             heldBy || c.waitlist_count
               ? `This also removes ${[heldBy && plural(heldBy, "enrolled student"), c.waitlist_count && `${c.waitlist_count} on the waitlist`].filter(Boolean).join(" and ")}, and their families are emailed. `
               : ""
-          }This can't be undone.`}
+          }Its attendance is erased too. This can't be undone.`}
           confirmLabel="Delete class"
           busy={busy === `delete-${c.id}`}
           onCancel={() => setConfirmDelete(false)}
@@ -504,7 +507,6 @@ function StudentPicker({ classLabel, onPick, onCreate, busy, principal }) {
   const searching = debounced.length >= 2;
   const fetcher = useMemo(() => () => adminApi.students(debounced), [debounced]);
   const results = useResource(fetcher, { interval: 0, enabled: searching });
-  const listId = useId();
   const name = splitName(q);
   const list = searching ? (results.data ?? []).slice(0, 6) : [];
   const exact = name && list.some((s) => `${s.first_name} ${s.last_name}`.toLowerCase() === q.trim().toLowerCase());
@@ -521,16 +523,14 @@ function StudentPicker({ classLabel, onPick, onCreate, busy, principal }) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Add a student — search name or family email"
           aria-label={`Add a student to ${classLabel}`}
-          aria-controls={listId}
-          aria-expanded={q.trim().length > 0}
           autoComplete="off"
           disabled={busy}
         />
       </div>
       {q.trim().length > 0 && (
-        <ul className="picker__list" id={listId} role="listbox" aria-label="Matching students">
+        <ul className="picker__list" aria-label="Matching students">
           {list.map((s) => (
-            <li key={s.id} role="option" aria-selected="false">
+            <li key={s.id}>
               <button
                 type="button"
                 className="picker__option"

@@ -25,8 +25,8 @@ export function AuthProvider({ children }) {
     return () => authEvents.removeEventListener("unauthorized", onUnauthorized);
   }, []);
 
-  const login = useCallback(async (email, password) => {
-    const me = await authApi.login(email, password);
+  const login = useCallback(async (email, password, code) => {
+    const me = await authApi.login(email, password, code);
     setUser(me);
     return me;
   }, []);

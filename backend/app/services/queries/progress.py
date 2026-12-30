@@ -1,0 +1,196 @@
+"""Progress as a class sheet (staff) and as one child's report (staff and that child's parent)."""
+
+from datetime import date, datetime, time, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import clock
+from app.models import (
+    attendance_t,
+    classes_t,
+    comments_t,
+    enrollments_t,
+    redemptions_t,
+    skill_entries_t,
+    skills_t,
+    stars_t,
+    students_t,
+    users_t,
+)
+from app.models.enums import ACTIVE_STATUSES, FAMILY_ATTENDANCE_STATUSES, AttendanceStatus
+from app.models.user import teacher_label
+from app.services.engine.progress import STARS_PER_POINT, points_of
+
+
+async def class_progress(session: AsyncSession, class_id: int, *, teacher_id: int | None) -> dict | None:
+    """The class's skills, and each current student with their levels and points."""
+    stmt = select(classes_t.c.id, classes_t.c.name, classes_t.c.period).where(classes_t.c.id == class_id)
+    if teacher_id is not None:
+        stmt = stmt.where(classes_t.c.teacher_id == teacher_id)
+    cls = (await session.execute(stmt)).mappings().first()
+    if cls is None:
+        return None
+    skills = [
+        dict(r)
+        for r in (
+            await session.execute(
+                select(skills_t.c.id, skills_t.c.name).where(skills_t.c.class_id == class_id).order_by(skills_t.c.id)
+            )
+        ).mappings()
+    ]
+    rows = (
+        await session.execute(
+            select(students_t.c.id, students_t.c.first_name, students_t.c.last_name)
+            .join(enrollments_t, enrollments_t.c.student_id == students_t.c.id)
+            .where(enrollments_t.c.class_id == class_id, enrollments_t.c.status.in_(ACTIVE_STATUSES))
+            .order_by(students_t.c.last_name, students_t.c.first_name, students_t.c.id)
+        )
+    ).all()
+    ids = [r.id for r in rows]
+
+    async def totals(table, column) -> dict[int, int]:
+        stmt = select(table.c.student_id, func.sum(column)).where(table.c.student_id.in_(ids))
+        return dict((await session.execute(stmt.group_by(table.c.student_id))).all())
+
+    stars, used = await totals(stars_t, stars_t.c.stars), await totals(redemptions_t, redemptions_t.c.points)
+    latest = (
+        select(skill_entries_t.c.student_id, skill_entries_t.c.skill_id, skill_entries_t.c.level)
+        .distinct(skill_entries_t.c.student_id, skill_entries_t.c.skill_id)
+        .where(skill_entries_t.c.skill_id.in_([s["id"] for s in skills]), skill_entries_t.c.student_id.in_(ids))
+        .order_by(skill_entries_t.c.student_id, skill_entries_t.c.skill_id, skill_entries_t.c.id.desc())
+    )
+    levels: dict[int, list[dict]] = {}
+    for r in await session.execute(latest):
+        levels.setdefault(r.student_id, []).append({"skill_id": r.skill_id, "level": r.level})
+    return {
+        **cls,
+        "skills": skills,
+        "students": [
+            {
+                "student_id": r.id,
+                "first_name": r.first_name,
+                "last_name": r.last_name,
+                "stars": stars.get(r.id, 0),
+                "points_left": stars.get(r.id, 0) // STARS_PER_POINT - used.get(r.id, 0),
+                "levels": levels.get(r.id, []),
+            }
+            for r in rows
+        ],
+    }
+
+
+async def may_view(session: AsyncSession, student_id: int, *, user_id: int, is_staff: bool) -> dict | None:
+    """The child's name if this person may see their report: staff, their parent, or their teacher."""
+    row = (
+        (
+            await session.execute(
+                select(students_t.c.id, students_t.c.first_name, students_t.c.last_name, students_t.c.family_id).where(
+                    students_t.c.id == student_id
+                )
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return None
+    if is_staff or row["family_id"] == user_id:
+        return dict(row)
+    teaches = await session.execute(
+        select(classes_t.c.id)
+        .join(enrollments_t, enrollments_t.c.class_id == classes_t.c.id)
+        .where(
+            classes_t.c.teacher_id == user_id,
+            enrollments_t.c.student_id == student_id,
+            enrollments_t.c.status.in_(ACTIVE_STATUSES),
+        )
+    )
+    return dict(row) if teaches.first() else None
+
+
+async def student_report(
+    session: AsyncSession, student: dict, start: date, end: date, *, only_teacher_id: int | None = None
+) -> dict:
+    """Attendance, stars, prizes, levels and comments between two dates (inclusive), plus the points
+    balance as of now. `only_teacher_id` limits it to one teacher's classes (points stay overall)."""
+    zone = clock.school_now().tzinfo
+    since = datetime.combine(start, time.min, zone)
+    until = datetime.combine(end + timedelta(days=1), time.min, zone)
+    sid = student["id"]
+    mine = [] if only_teacher_id is None else [classes_t.c.teacher_id == only_teacher_id]
+
+    def entries(table, *columns):
+        return (
+            select(
+                table.c.id,
+                table.c.created_at,
+                table.c.created_by,
+                *columns,
+                classes_t.c.name.label("class_name"),
+                users_t.c.first_name,
+                users_t.c.last_name,
+                users_t.c.display_name,
+            )
+            .outerjoin(users_t, users_t.c.id == table.c.created_by)
+            .where(table.c.student_id == sid, table.c.created_at >= since, table.c.created_at < until, *mine)
+            .order_by(table.c.id.desc())
+        )
+
+    async def load(stmt) -> list[dict]:
+        out = []
+        for r in (await session.execute(stmt)).mappings():
+            row = dict(r)
+            names = row.pop("first_name"), row.pop("last_name"), row.pop("display_name")
+            row["teacher"] = teacher_label(*names) if names[0] else None
+            out.append(row)
+        return out
+
+    def by_class(table, *columns):
+        return entries(table, *columns).outerjoin_from(table, classes_t, classes_t.c.id == table.c.class_id)
+
+    counts = dict.fromkeys(FAMILY_ATTENDANCE_STATUSES, 0)
+    for r in await session.execute(
+        select(attendance_t.c.status, func.count().label("n"))
+        .join(classes_t, classes_t.c.id == attendance_t.c.class_id)
+        .where(
+            attendance_t.c.student_id == sid,
+            attendance_t.c.day.between(start, end),
+            attendance_t.c.status.in_(FAMILY_ATTENDANCE_STATUSES),
+            *mine,
+        )
+        .group_by(attendance_t.c.status)
+    ):
+        counts[r.status] = r.n
+    came = counts[AttendanceStatus.ON_TIME] + counts[AttendanceStatus.TARDY]
+    total = came + counts[AttendanceStatus.ABSENT]
+
+    # Each skill with its history, oldest level first, so progress reads left to right.
+    skills: dict[int, dict] = {}
+    skill_rows = entries(
+        skill_entries_t,
+        skill_entries_t.c.skill_id,
+        skill_entries_t.c.level,
+        skill_entries_t.c.note,
+        skills_t.c.name.label("skill"),
+    )
+    skill_rows = skill_rows.join_from(skill_entries_t, skills_t, skills_t.c.id == skill_entries_t.c.skill_id).join(
+        classes_t, classes_t.c.id == skills_t.c.class_id
+    )
+    for r in reversed(await load(skill_rows)):
+        s = skills.setdefault(r["skill_id"], {"name": r["skill"], "class_name": r["class_name"], "history": []})
+        s["history"].append({"level": r["level"], "note": r["note"], "created_at": r["created_at"]})
+
+    stars = await load(by_class(stars_t, stars_t.c.stars, stars_t.c.reason))
+    return {
+        "student": {k: student[k] for k in ("id", "first_name", "last_name")},
+        "start": start,
+        "end": end,
+        "attendance": {**{k.value: v for k, v in counts.items()}, "rate": round(100 * came / total) if total else None},
+        "points": await points_of(session, sid),
+        "stars_in_range": sum(s["stars"] for s in stars),
+        "stars": stars,
+        "redemptions": await load(by_class(redemptions_t, redemptions_t.c.points, redemptions_t.c.prize)),
+        "skills": list(skills.values()),
+        "comments": await load(by_class(comments_t, comments_t.c.body)),
+    }

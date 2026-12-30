@@ -41,16 +41,28 @@
   --color-line: #e4e4ec;
   --color-line-strong: #d3d3de;
 
-  /* --- Accent: pink CTA (the strong shade keeps white text AA-legible) ---- */
-  --color-accent: #f2557d;
-  --color-accent-strong: #d6335f;
-  --color-accent-hover: #c02a53;
-  --color-accent-soft: #ffe4eb;
+  /* --- Brand blue, from the logo. Buttons, links and selection. Red is kept for warnings,
+     deleting and things waiting for you (see Status). ----------------------- */
+  --color-accent: #5065a8;
+  --color-accent-strong: #465a9c;
+  --color-accent-hover: #37487f;
+  --color-accent-soft: #e6eaf6;
+  --color-indigo: var(--color-accent);
+  --color-indigo-strong: #3f5292;
+  --color-indigo-soft: var(--color-accent-soft);
 
-  /* --- Secondary accents --------------------------------------------------- */
-  --color-indigo: #5b6be0;
-  --color-indigo-strong: #4452c9;
-  --color-indigo-soft: #e6e9fc;
+  /* --- Navy for the sidebar and banners; gold for stars and achievements ----- */
+  --color-navy: #1a2445;
+  --color-navy-2: #26335f;
+  --color-gold-fill: #d9ae3c;
+  --color-gold-line: #c79a24;
+  --color-gold-soft: #f8efd6;
+  --sidebar-width: 256px;
+
+  /* --- Decoration only (period colors) ------------------------ */
+  --color-pink: #f2557d;
+  --color-pink-strong: #d6335f;
+  --color-pink-soft: #ffe4eb;
   --color-orange: #ff9f1c;
   --color-orange-soft: #fff1dc;
   --color-blue: #2f9bea;
@@ -69,7 +81,7 @@
   --color-danger-soft: #fde7e9;
   --color-danger-line: #f4c3c8;
 
-  --color-gold: #d39b1e;
+  --color-gold: #c08f17;
   --color-silver: #8e959c;
   --color-bronze: #b07a3e;
 
@@ -117,9 +129,9 @@
   --shadow-sm: 0 1px 2px rgb(30 34 80 / 0.05), 0 4px 12px -4px rgb(30 34 80 / 0.08);
   --shadow-md: 0 2px 4px rgb(30 34 80 / 0.04), 0 14px 30px -12px rgb(30 34 80 / 0.18);
   --shadow-lg: 0 4px 10px rgb(30 34 80 / 0.05), 0 26px 50px -18px rgb(30 34 80 / 0.28);
-  --shadow-cta: 0 10px 22px -10px rgb(214 51 95 / 0.65);
-  --shadow-cta-hover: 0 16px 28px -12px rgb(214 51 95 / 0.7);
-  --ring: 0 0 0 3px rgb(91 107 224 / 0.3);
+  --shadow-cta: 0 10px 22px -10px rgb(70 90 156 / 0.65);
+  --shadow-cta-hover: 0 16px 28px -12px rgb(70 90 156 / 0.7);
+  --ring: 0 0 0 3px rgb(80 101 168 / 0.3);
   --ring-danger: 0 0 0 3px rgb(198 47 58 / 0.18);
 
   /* --- Motion -------------------------------------------------------------- */

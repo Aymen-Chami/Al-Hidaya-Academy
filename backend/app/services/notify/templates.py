@@ -100,6 +100,130 @@ def _class_cancelled(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _login_code(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"Your Al Hidayah Academy login code: {p['code']}",
+        f"Your login code is {p['code']}. It expires in {p['ttl_minutes']} minutes.\n\n"
+        "If you aren't logging in right now, someone else knows your password. Please change it." + SIGNATURE,
+    )
+
+
+def _absence_alert(p: dict[str, Any]) -> tuple[str, str]:
+    lines = "\n".join(f"- {c['student']}: {', '.join(c['classes'])}" for c in p["children"])
+    names = " and ".join(c["student"] for c in p["children"])
+    return (
+        f"Marked absent on {p['day']}: {names}",
+        f"Assalamu alaikum {p['first_name']},\n\nOn {p['day']}, we marked absent:\n{lines}\n\n"
+        "If you knew about this, there's nothing to do. If you expected them to be in class, please contact the "
+        "school right away.\n\nNext time, you can tell us ahead: "
+        f"{get_settings().app_base_url}/#/absences" + SIGNATURE,
+    )
+
+
+def _weekly_newsletter(p: dict[str, Any]) -> tuple[str, str]:
+    parts = []
+    for c in p["classes"]:
+        practice = f"\nTo practice: {c['homework']}" if c["homework"] else ""
+        by = f" ({c['teacher']})" if c["teacher"] else ""
+        who = ", ".join(c["children"])
+        parts.append(f"{c['period']}: {c['name']}{by}\nFor {who}\n{c['covered']}{practice}")
+    return (
+        f"This week at Sunday School: {p['sunday']}",
+        f"Assalamu alaikum {p['first_name']},\n\nHere's what your children covered on Sunday, {p['sunday']}.\n\n"
+        + "\n\n".join(parts)
+        + SIGNATURE,
+    )
+
+
+def _announcement(p: dict[str, Any]) -> tuple[str, str]:
+    if "class_name" not in p:
+        return (f"{p['title']} (Al Hidayah Academy)", p["body"] + SIGNATURE)
+    note = f"\n\nSent by {p['sender']} to the families of {p['class_name']}. To answer, send a message in the app."
+    return (f"{p['title']} ({p['class_name']}, Al Hidayah Academy)", p["body"] + note + SIGNATURE)
+
+
+def _removal_decided(p: dict[str, Any]) -> tuple[str, str]:
+    if p["approved"]:
+        body = f"As you asked, {p['student_name']} was removed from the school's system, with their records."
+    else:
+        body = (
+            f"We've kept {p['student_name']} in the school's system for now. Please message the Principal in the "
+            "app if you'd like to talk about it."
+        )
+    return (f"About your request to remove {p['student_name']}", body + SIGNATURE)
+
+
+def _payment_reminder(p: dict[str, Any]) -> tuple[str, str]:
+    lines = "\n".join(f"- {c['label']}: {c['amount']}, due {c['due_date']}" for c in p["charges"])
+    intro = "We haven't recorded your Sunday School tuition yet:" if p["due_now"] else "Your tuition is due soon:"
+    total = f"\nTotal: {p['total']}" if len(p["charges"]) > 1 else ""
+    how = f"\n\nHow to pay:\n{p['instructions']}" if p.get("instructions") else ""
+    return (
+        f"Tuition reminder: {p['total']} {'due' if p['due_now'] else 'due soon'}",
+        f"Assalamu alaikum {p['first_name']},\n\n{intro}\n{lines}{total}{how}\n\n"
+        "If you've already paid, thank you. Press “I sent a payment” on your Payments page, and these reminders "
+        "will pause while we check. If paying is difficult right now, please talk to us. "
+        f"Your payments: {get_settings().app_base_url}/#/my-payments" + SIGNATURE,
+    )
+
+
+def _payment_not_found(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"We couldn't find your payment for {p['label']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThank you for telling us you sent {p['amount']} for {p['label']}. "
+        "We looked, and it hasn't reached us. Please check that it went through, or reply in the app with "
+        "the details so we can look again: "
+        f"{get_settings().app_base_url}/#/messages" + SIGNATURE,
+    )
+
+
+def _event_cancelled(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"Cancelled: {p['title']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThank you for offering to help with {p['title']} on {p['day']}. "
+        "It's no longer planned, so there's nothing you need to do or bring." + SIGNATURE,
+    )
+
+
+def _event_reminder(p: dict[str, Any]) -> tuple[str, str]:
+    lines = "\n".join(f"- {i}" for i in p["items"])
+    return (
+        f"Tomorrow: {p['title']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThank you for helping with {p['title']} tomorrow, {p['day']}. "
+        f"You signed up for:\n{lines}\n\n"
+        f"If you can't make it, please take your name off so someone else can step in: "
+        f"{get_settings().app_base_url}/#/events" + SIGNATURE,
+    )
+
+
+def _pay_entered(p: dict[str, Any]) -> tuple[str, str]:
+    # No amount here: email can be read by others, the app can't.
+    return (
+        f"Your payment for {p['month']}",
+        f"Assalamu alaikum {p['first_name']},\n\nThe Principal has {p['what']} your payment for {p['month']}. "
+        f"Log in to see it: {get_settings().app_base_url}/#/my-hours" + SIGNATURE,
+    )
+
+
+def _new_message(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        f"New message from {p['sender']}: {p['subject']}",
+        f"{p['sender']} wrote:\n\n{p['body']}\n\n"
+        f"Please answer in the app, not by email: {get_settings().app_base_url}/#/messages" + SIGNATURE,
+    )
+
+
+def _newsletter_reminder(p: dict[str, Any]) -> tuple[str, str]:
+    classes = "\n".join(f"- {name}" for name in p["classes"])
+    return (
+        f"Newsletter needed: Sunday, {p['sunday']}",
+        f"Assalamu alaikum {p['first_name']},\n\n"
+        f"Families are waiting to hear what your class covered on Sunday, {p['sunday']}. "
+        f"We don't have the newsletter yet for:\n{classes}\n\n"
+        f"It only takes a minute: {get_settings().app_base_url}/#/newsletter" + SIGNATURE,
+    )
+
+
 TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "signup_code": _signup_code,
     "reset_code": _reset_code,
@@ -110,6 +234,18 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "waitlist_promoted": _waitlist_promoted,
     "enrollment_removed": _enrollment_removed,
     "class_cancelled": _class_cancelled,
+    "payment_reminder": _payment_reminder,
+    "login_code": _login_code,
+    "absence_alert": _absence_alert,
+    "weekly_newsletter": _weekly_newsletter,
+    "announcement": _announcement,
+    "removal_decided": _removal_decided,
+    "payment_not_found": _payment_not_found,
+    "event_cancelled": _event_cancelled,
+    "event_reminder": _event_reminder,
+    "pay_entered": _pay_entered,
+    "new_message": _new_message,
+    "newsletter_reminder": _newsletter_reminder,
 }
 
 

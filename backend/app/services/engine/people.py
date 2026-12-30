@@ -3,10 +3,24 @@
 from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
 from app.core.errors import DomainError, not_found
-from app.models import classes_t, enrollments_t, sessions_t, students_t, users_t, waitlist_t
+from app.models import (
+    attendance_t,
+    classes_t,
+    comments_t,
+    enrollments_t,
+    redemptions_t,
+    safety_t,
+    sessions_t,
+    skill_entries_t,
+    stars_t,
+    students_t,
+    users_t,
+    waitlist_t,
+)
 from app.models.enums import ACTIVE_STATUSES, CAN_TEACH_ROLES, Role
 from app.services.engine import queries as q
 from app.services.engine.promotion import promote
@@ -52,8 +66,110 @@ async def update_student(
         tx.audit(actor, "student.updated", "student", student_id, fields=sorted(values))
 
 
+async def _has_school_records(tx: EngineTx, student_id: int) -> bool:
+    for table in (attendance_t, stars_t, redemptions_t, comments_t, skill_entries_t):
+        found = select(table.c.student_id).where(table.c.student_id == student_id).limit(1)
+        if (await tx.session.execute(found)).first():
+            return True
+    return False
+
+
+async def family_remove_student(tx: EngineTx, actor: Actor, student_id: int) -> bool:
+    """A parent removes their child. Without school records that happens at once (True). With records
+    it becomes a request for the Principal (False), so attendance and progress can't be erased by a parent."""
+    await q.require_student(tx, student_id, actor=actor)
+    if not await _has_school_records(tx, student_id):
+        await delete_student(tx, actor, student_id, as_staff=False)
+        return True
+    stmt = update(students_t).where(students_t.c.id == student_id, students_t.c.removal_requested_at.is_(None))
+    await tx.session.execute(stmt.values(removal_requested_at=clock.utcnow()))
+    tx.audit(actor, "student.removal_requested", "student", student_id)
+    return False
+
+
+async def cancel_removal(tx: EngineTx, actor: Actor, student_id: int) -> None:
+    await q.require_student(tx, student_id, actor=actor)
+    await tx.session.execute(update(students_t).where(students_t.c.id == student_id).values(removal_requested_at=None))
+    tx.audit(actor, "student.removal_cancelled", "student", student_id)
+
+
+async def decide_removal(tx: EngineTx, actor: Actor, student_id: int, *, approve: bool) -> None:
+    pending = select(students_t.c.id).where(
+        students_t.c.id == student_id, students_t.c.removal_requested_at.is_not(None)
+    )
+    if (await tx.session.execute(pending)).first() is None:
+        raise not_found("Request")
+    student = await q.require_student(tx, student_id)
+    if approve:
+        await delete_student(tx, actor, student_id, as_staff=True)
+    else:
+        await tx.session.execute(
+            update(students_t).where(students_t.c.id == student_id).values(removal_requested_at=None)
+        )
+        tx.audit(actor, "student.removal_declined", "student", student_id)
+    tx.email(student.family_email, "removal_decided", student_name=student.name, approved=approve)
+
+
+async def link_to_family(tx: EngineTx, actor: Actor, student_id: int, family_id: int) -> None:
+    """Gives a child without a parent account (a walk-in or one imported from Excel) to a family.
+
+    If the parent already added the same child, the two become one: the school's record stays, and
+    takes over the other's classes in periods where it has none, and its safety information."""
+    student = await q.require_student(tx, student_id)
+    if student.family_id is not None:
+        raise DomainError("ALREADY_LINKED", f"{student.name} already belongs to a family account.")
+    same_name = select(students_t.c.id).where(
+        students_t.c.family_id == family_id,
+        func.lower(students_t.c.first_name) == student.first_name.lower(),
+        func.lower(students_t.c.last_name) == student.last_name.lower(),
+    )
+    duplicate = (await tx.session.execute(same_name)).scalars().first()
+    if duplicate is not None:
+        if await _has_school_records(tx, duplicate):
+            raise DomainError(
+                "BOTH_HAVE_RECORDS",
+                f"This family already has a {student.name} with attendance or progress of their own, so they can't "
+                "be joined automatically.",
+            )
+        mine = enrollments_t.alias("mine")
+        busy = select(mine.c.id).where(
+            mine.c.student_id == student_id,
+            (mine.c.class_id == enrollments_t.c.class_id)
+            | ((mine.c.period == enrollments_t.c.period) & mine.c.status.in_(ACTIVE_STATUSES)),
+        )
+        await tx.session.execute(
+            update(enrollments_t)
+            .where(enrollments_t.c.student_id == duplicate, ~busy.exists())
+            .values(student_id=student_id)
+        )
+        # Whatever the child is now enrolled in, they no longer wait for.
+        now_in = select(enrollments_t.c.class_id).where(
+            enrollments_t.c.student_id == student_id, enrollments_t.c.status.in_(ACTIVE_STATUSES)
+        )
+        await tx.session.execute(
+            delete(waitlist_t).where(waitlist_t.c.student_id == student_id, waitlist_t.c.class_id.in_(now_in))
+        )
+        has_safety = select(safety_t.c.student_id).where(safety_t.c.student_id == student_id)
+        if (await tx.session.execute(has_safety)).first() is None:
+            await tx.session.execute(
+                update(safety_t).where(safety_t.c.student_id == duplicate).values(student_id=student_id)
+            )
+        await delete_student(tx, actor, duplicate, as_staff=True)
+    await update_student(tx, actor, student_id, {"family_id": family_id}, as_staff=True)
+    tx.audit(actor, "student.linked", "student", student_id, family_id=family_id, merged_id=duplicate)
+
+
+async def save_safety(tx: EngineTx, actor: Actor, student_id: int, values: dict[str, Any], *, as_staff: bool) -> None:
+    await q.require_student(tx, student_id, actor=None if as_staff else actor)
+    values = {**values, "updated_at": clock.utcnow()}
+    stmt = pg_insert(safety_t).values(student_id=student_id, **values)
+    await tx.session.execute(stmt.on_conflict_do_update(index_elements=["student_id"], set_=values))
+    # Health details stay out of the audit log.
+    tx.audit(actor, "student.safety_saved", "student", student_id)
+
+
 async def delete_student(tx: EngineTx, actor: Actor, student_id: int, *, as_staff: bool) -> None:
-    """Removes a child with all their enrollments and waitlist entries; freed seats are refilled."""
+    """Removes a child with all their enrollments, waitlist entries and attendance; freed seats are refilled."""
     await q.require_student(tx, student_id, actor=None if as_staff else actor)
     freed = (
         (
@@ -68,6 +184,7 @@ async def delete_student(tx: EngineTx, actor: Actor, student_id: int, *, as_staf
     )
     await tx.session.execute(delete(enrollments_t).where(enrollments_t.c.student_id == student_id))
     await tx.session.execute(delete(waitlist_t).where(waitlist_t.c.student_id == student_id))
+    await tx.session.execute(delete(attendance_t).where(attendance_t.c.student_id == student_id))
     await tx.session.execute(delete(students_t).where(students_t.c.id == student_id))
     await promote(tx, freed)
     tx.audit(actor, "student.deleted", "student", student_id, freed_class_ids=list(freed))

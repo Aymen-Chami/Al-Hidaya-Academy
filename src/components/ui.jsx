@@ -2,8 +2,6 @@
 // access lives here — everything comes in through props.
 import { cloneElement, isValidElement, useId } from "react";
 import {
-  BookOpen,
-  CalendarDays,
   CalendarRange,
   ChevronDown,
   ChevronUp,
@@ -13,13 +11,11 @@ import {
   Crown,
   Eye,
   EyeOff,
-  GraduationCap,
   Hourglass,
   Inbox,
   LoaderCircle,
   RotateCw,
   Search,
-  Star,
   Sun,
   Sunrise,
   Sunset,
@@ -28,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { cx } from "../lib/cx";
-import { STATUS, priorityText } from "../lib/domain";
+import { ATTENDANCE, STATUS, priorityText } from "../lib/domain";
 import PeriodArt from "./PeriodArt";
 
 const PERIOD_ICONS = { 1: Sunrise, 2: Sun, 3: Sunset, year: CalendarRange };
@@ -100,31 +96,6 @@ export function PeriodCard({ period, index, title, summary, badges, empty, colla
         </div>
       </section>
     </>
-  );
-}
-
-// Abstract, non-figurative hero decoration: floating colored tiles with icons.
-export function HeroArt() {
-  return (
-    <div className="hero-art" aria-hidden="true">
-      <span className="hero-art__disc" />
-      <span className="hero-art__ring" />
-      <span className="hero-art__tile hero-art__tile--pink">
-        <GraduationCap size={46} strokeWidth={1.8} />
-      </span>
-      <span className="hero-art__tile hero-art__tile--orange">
-        <BookOpen size={34} strokeWidth={1.9} />
-      </span>
-      <span className="hero-art__tile hero-art__tile--blue">
-        <CalendarDays size={30} strokeWidth={1.9} />
-      </span>
-      <span className="hero-art__tile hero-art__tile--indigo">
-        <Star size={22} strokeWidth={2} />
-      </span>
-      <span className="hero-art__dot hero-art__dot--1" />
-      <span className="hero-art__dot hero-art__dot--2" />
-      <span className="hero-art__dot hero-art__dot--3" />
-    </div>
   );
 }
 
@@ -345,6 +316,21 @@ export function StatusPill({ status, short }) {
   );
 }
 
+export function AttendancePill({ status, count }) {
+  const meta = ATTENDANCE[status];
+  return (
+    <span className={cx("status-pill", `status-pill--${meta.tone}`)}>
+      {count != null && `${count} `}
+      {meta.label}
+    </span>
+  );
+}
+
+// A plain status label: tone is success, warning, danger, info, draft or neutral.
+export function Pill({ tone = "neutral", children }) {
+  return <span className={cx("status-pill", `status-pill--${tone}`)}>{children}</span>;
+}
+
 export function PublishBadge({ published }) {
   return published ? (
     <span className="status-pill status-pill--success">
@@ -396,12 +382,12 @@ export function CrownBadge({ priority, onClick, busy }) {
 }
 
 // Inline "are you sure?" — focus starts on Cancel so a stray Enter can't destroy anything.
-export function ConfirmStrip({ title, body, confirmLabel = "Delete", onConfirm, onCancel, busy }) {
+export function ConfirmStrip({ title, body, confirmLabel = "Delete", cancelLabel = "Cancel", icon: Icon = Trash2, tone = "danger", onConfirm, onCancel, busy }) {
   const titleId = useId();
   return (
-    <div className="confirm-strip" role="alertdialog" aria-labelledby={titleId} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
+    <div className={cx("confirm-strip", tone === "info" && "confirm-strip--info")} role="alertdialog" aria-labelledby={titleId} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
       <span className="confirm-strip__icon" aria-hidden="true">
-        <Trash2 size={18} />
+        <Icon size={18} />
       </span>
       <div className="confirm-strip__text">
         <p id={titleId} className="confirm-strip__title">
@@ -411,9 +397,9 @@ export function ConfirmStrip({ title, body, confirmLabel = "Delete", onConfirm, 
       </div>
       <div className="confirm-strip__actions">
         <button type="button" className="btn btn--ghost btn--sm" onClick={onCancel} autoFocus>
-          Cancel
+          {cancelLabel}
         </button>
-        <ActionButton className="btn btn--danger btn--sm" onClick={onConfirm} busy={busy}>
+        <ActionButton className={cx("btn btn--sm", tone === "info" ? "btn--primary" : "btn--danger")} onClick={onConfirm} busy={busy}>
           {confirmLabel}
         </ActionButton>
       </div>

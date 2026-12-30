@@ -15,8 +15,9 @@ import {
 } from "lucide-react";
 import { catalogApi, familyApi } from "../api/endpoints";
 import { useAuth } from "../auth/context";
-import { EmptyState, ErrorState, HeroArt, LoadingState, PeriodCard, SeatMeter, SearchField, StatusPill, CrownBadge, ActionButton } from "../components/ui";
+import { EmptyState, ErrorState, LoadingState, PageHeader, PeriodCard, SeatMeter, SearchField, StatusPill, CrownBadge, ActionButton } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
+import Landing from "../components/Landing";
 import AddChildForm from "../components/AddChildForm";
 import { PERIODS, isActive, nextPriority, periodLabel, plural } from "../lib/domain";
 import { cx } from "../lib/cx";
@@ -63,11 +64,6 @@ export default function SignupSheetView({ notify, navigate }) {
     overviewRes.reload();
   };
 
-  const scrollToPeriods = () => {
-    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    periodsRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-  };
-
   if (classesRes.loading) return <LoadingState />;
   if (!classesRes.data) return <ErrorState error={classesRes.error} onRetry={classesRes.reload} title="We couldn't load the classes" />;
 
@@ -81,6 +77,23 @@ export default function SignupSheetView({ notify, navigate }) {
   const enrollmentByClass = new Map((child?.enrollments ?? []).map((e) => [e.class_id, e]));
   const waitlistByClass = new Map((child?.waitlist ?? []).map((w) => [w.class_id, w]));
   const activeInPeriod = (p) => (child?.enrollments ?? []).some((e) => e.period === p && isActive(e.status));
+
+  // Opens the first period where the child still needs a class, preferring one with open seats.
+  const findClass = () => {
+    const needed = PERIODS.filter((p) => !activeInPeriod(p) && open.some((c) => c.period === p));
+    const next = needed.find((p) => open.some((c) => c.period === p && c.seats_available > 0)) ?? needed[0];
+    if (!next) {
+      notify(open.length === 0 ? "No classes are open for sign-up yet." : `${child.first_name} already has a class in every period that's open.`);
+      return;
+    }
+    setQuery("");
+    setCollapsed((prev) => ({ ...prev, [next]: false }));
+    const card = periodsRef.current?.querySelector(`.period-tile[data-period="${next}"]`);
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    card?.focus({ preventScroll: true });
+    // Once the classes have opened: before that the page may be too short to scroll that far.
+    setTimeout(() => card?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }), reduceMotion ? 50 : 450);
+  };
 
   const actions = {
     signUp: (c) =>
@@ -105,57 +118,37 @@ export default function SignupSheetView({ notify, navigate }) {
 
   return (
     <div className="page">
-      <section className="hero">
-        <div className="hero__copy">
-          <p className="hero__eyebrow">Al Hidayah Academy</p>
-          <h1 className="hero__title">
-            <span>Sunday School</span> <span>Sign-up</span>
-          </h1>
-          <p className="hero__lede">
-            Pick one class in each period for your child. Seats are first come, first served — full classes have a
-            waitlist, and every request is confirmed by the Principal.
-          </p>
-          {user === undefined ? null : signedIn ? (
-            <ChildPicker
-              students={students}
-              loading={overviewRes.loading}
-              child={child}
-              onSelect={selectChild}
-              onFind={scrollToPeriods}
-              onAdd={async (first, last) => {
-                const created = await run("add-child", () => familyApi.addStudent(first, last), {
-                  success: `${first} was added.`,
-                  after: overviewRes.reload,
-                });
-                if (created) selectChild(created.id);
-                return !!created;
-              }}
-              adding={busy === "add-child"}
-            />
-          ) : (
-            <div className="hero__form">
-              <div className="hero__row hero__row--actions">
-                <button type="button" className="btn btn--cta" onClick={() => navigate("signup")}>
-                  Create an account
-                  <ArrowRight className="btn__arrow" size={18} aria-hidden="true" />
-                </button>
-                <button type="button" className="btn btn--ghost btn--lg" onClick={() => navigate("login")}>
-                  <LogIn size={17} aria-hidden="true" />
-                  Log in
-                </button>
-              </div>
-              <p className="hero__hint">Browse every class below. You'll need an account to request a seat.</p>
-            </div>
-          )}
-        </div>
-        <HeroArt />
-      </section>
+      {signedIn ? (
+        <>
+          <PageHeader title="Sign-up sheet" description="Choose one class in each period. Full classes have a waitlist, and the Principal confirms every request." />
+          <section className="panel section-gap" aria-label="Choose a child">
+          <ChildPicker
+            students={students}
+            loading={overviewRes.loading}
+            child={child}
+            onSelect={selectChild}
+            onFind={findClass}
+            onAdd={async (first, last) => {
+              const created = await run("add-child", () => familyApi.addStudent(first, last), {
+                success: `${first} was added.`,
+                after: overviewRes.reload,
+              });
+              if (created) selectChild(created.id);
+              return !!created;
+            }}
+            adding={busy === "add-child"}
+          />
+          </section>
+        </>
+      ) : (
+        <Landing navigate={navigate} checking={user === undefined} />
+      )}
 
       <section className="periods" ref={periodsRef} aria-labelledby={periodsTitleId}>
         <div className="periods__header">
           <div>
             <h2 id={periodsTitleId} className="periods__title">
-              Choose a period
+              {signedIn ? "Choose a period" : "Our classes"}
             </h2>
             <p className="periods__sub">
               {child ? (
