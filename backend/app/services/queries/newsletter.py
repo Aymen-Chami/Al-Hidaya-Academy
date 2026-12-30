@@ -3,7 +3,7 @@ from datetime import date
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import attendance_t, classes_t, enrollments_t, newsletters_t, students_t, users_t
+from app.models import archives_t, attendance_t, classes_t, enrollments_t, newsletters_t, students_t, users_t
 from app.models.enums import ACTIVE_STATUSES, AttendanceStatus
 from app.models.user import teacher_label
 from app.services.queries.common import seat_counts, teacher_ref
@@ -70,7 +70,9 @@ async def newsletter_status(session: AsyncSession, sunday: date, *, teacher_id: 
 
 
 async def family_newsletters(session: AsyncSession, family_id: int, limit: int = 40) -> list[dict]:
-    """Newsletters of the classes this family's children are in, newest Sunday first."""
+    """Newsletters of the classes this family's children are in, newest Sunday first. Like class announcements,
+    they start again with a new school year, because the class then has different children."""
+    last_reset = (await session.execute(select(func.max(archives_t.c.created_at)))).scalar_one()
     my_classes = (
         select(enrollments_t.c.class_id)
         .join(students_t, students_t.c.id == enrollments_t.c.student_id)
@@ -90,7 +92,10 @@ async def family_newsletters(session: AsyncSession, family_id: int, limit: int =
         )
         .join(classes_t, classes_t.c.id == newsletters_t.c.class_id)
         .outerjoin(users_t, users_t.c.id == newsletters_t.c.author_id)
-        .where(newsletters_t.c.class_id.in_(my_classes))
+        .where(
+            newsletters_t.c.class_id.in_(my_classes),
+            *([newsletters_t.c.created_at > last_reset] if last_reset else []),
+        )
         .order_by(newsletters_t.c.sunday.desc(), classes_t.c.period, classes_t.c.sort_order)
         .limit(limit)
     )

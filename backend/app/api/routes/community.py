@@ -8,14 +8,14 @@ from app.api.deps import AdminUser, CanTeachUser, CurrentUser, SessionDep, actor
 from app.core import clock
 from app.core.errors import not_found
 from app.models import homework_done_t, school_events_t, school_info_t
-from app.models.enums import ADMIN_ROLES, Audience
+from app.models.enums import ADMIN_ROLES, Audience, EventKind
 from app.schemas.communication import CreatedOut
 from app.schemas.community import (
     AbsenceIn,
     AbsenceOut,
     CalendarOut,
     ComingAbsenceOut,
-    EventIn,
+    EventEditIn,
     HomeworkIn,
     HomeworkOut,
     NewEventIn,
@@ -27,6 +27,7 @@ from app.schemas.community import (
 )
 from app.services.calendar_ics import render_ics
 from app.services.engine import absences, announcements, events
+from app.services.engine.attendance import close_days
 from app.services.engine.tx import engine_tx
 from app.services.queries import community
 
@@ -95,7 +96,9 @@ async def save_school_dates(body: SchoolDatesIn, user: AdminUser) -> None:
 @router.post("/calendar/events", status_code=status.HTTP_201_CREATED)
 async def add_event(body: NewEventIn, user: AdminUser) -> CreatedOut:
     async with engine_tx() as tx:
-        values = body.model_dump(exclude={"announce"})
+        values = body.model_dump(exclude={"announce", "clear_marks"})
+        if body.kind == EventKind.NO_CLASS:
+            await close_days(tx, actor(user), body.first_day, body.last_day, clear_marks=body.clear_marks)
         stmt = insert(school_events_t).values(**values, updated_at=clock.utcnow())
         event_id = (await tx.session.execute(stmt.returning(school_events_t.c.id))).scalar_one()
         tx.audit(actor(user), "calendar.event_added", "event", event_id, title=body.title)
@@ -106,10 +109,13 @@ async def add_event(body: NewEventIn, user: AdminUser) -> CreatedOut:
 
 
 @router.put("/calendar/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def edit_event(event_id: int, body: EventIn, user: AdminUser) -> None:
+async def edit_event(event_id: int, body: EventEditIn, user: AdminUser) -> None:
     async with engine_tx() as tx:
+        if body.kind == EventKind.NO_CLASS:
+            await close_days(tx, actor(user), body.first_day, body.last_day, clear_marks=body.clear_marks)
+        fields = body.model_dump(exclude={"clear_marks"})
         stmt = update(school_events_t).where(school_events_t.c.id == event_id)
-        if not (await tx.session.execute(stmt.values(**body.model_dump(), updated_at=clock.utcnow()))).rowcount:
+        if not (await tx.session.execute(stmt.values(**fields, updated_at=clock.utcnow()))).rowcount:
             raise not_found("Event")
         tx.audit(actor(user), "calendar.event_edited", "event", event_id, title=body.title)
 

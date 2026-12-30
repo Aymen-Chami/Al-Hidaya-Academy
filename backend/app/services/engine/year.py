@@ -4,6 +4,8 @@ Both happen in one transaction under the engine lock, so nothing can be cleared 
 saved files, and if a file can't be made nothing is cleared.
 """
 
+import asyncio
+
 from sqlalchemy import delete, insert
 
 from app.core import clock
@@ -21,13 +23,16 @@ async def reset_year(tx: EngineTx, actor: Actor) -> int:
     now = clock.utcnow()
     await record_changes(tx)
     report = await enrollment_report(tx.session)
+    # Drawn in a thread: other people can keep using the app meanwhile.
+    pdf = await asyncio.to_thread(render_enrollment_pdf, report, now)
+    xlsx = await asyncio.to_thread(render_students_xlsx, report, await all_marks(tx.session))
     archive_id = (
         await tx.session.execute(
             insert(archives_t)
             .values(
                 filename=report_filename(now),
-                pdf=render_enrollment_pdf(report, now),
-                xlsx=render_students_xlsx(report, await all_marks(tx.session)),
+                pdf=pdf,
+                xlsx=xlsx,
                 student_count=report["student_count"],
                 enrollment_count=report["enrollment_count"],
                 created_by=actor.id,

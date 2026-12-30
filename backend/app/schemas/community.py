@@ -51,7 +51,11 @@ class EventIn(_Days):
     details: Details = ""
 
 
-class NewEventIn(EventIn):
+class EventEditIn(EventIn):
+    clear_marks: bool = False  # for a day without class: remove attendance already taken on it
+
+
+class NewEventIn(EventEditIn):
     announce: bool = False  # also post it as an announcement, which emails families and staff
 
 

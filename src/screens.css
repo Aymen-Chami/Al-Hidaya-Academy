@@ -3705,3 +3705,10 @@ button.glance__card:hover,
 .year-panel__archives li a {
   padding: var(--space-1) 0;
 }
+
+@media (max-width: 374px) {
+  .btn--cta {
+    padding: 0 var(--space-4);
+    letter-spacing: 0.04em;
+  }
+}

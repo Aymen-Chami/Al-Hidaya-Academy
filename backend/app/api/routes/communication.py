@@ -161,7 +161,9 @@ async def my_alerts(user: CurrentUser, session: SessionDep) -> AlertsOut:
     if s:
         today = clock.school_today()
         owed = sum(
-            c["balance_cents"] > 0 and c["due_date"] <= today + timedelta(days=days_before(s, c["plan"]))
+            c["balance_cents"] > 0
+            and c["notice"] is None
+            and c["due_date"] <= today + timedelta(days=days_before(s, c["plan"]))
             for c in await tuition.family_charges(session, user.id)
         )
     missing = 0

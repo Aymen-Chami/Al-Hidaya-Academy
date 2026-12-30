@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
@@ -91,6 +91,24 @@ async def save_marks(
         day=day.isoformat(),
         marks={str(sid): status.value if status else None for sid, status in marks.items()},
     )
+
+
+async def close_days(tx: EngineTx, actor: Actor, first: date, last: date, *, clear_marks: bool) -> None:
+    """Before days become "No class": they can't keep attendance, or reports would count children as absent
+    when there was no school. Marks are only removed once someone has agreed to it."""
+    days = attendance_t.c.day.between(first, last)
+    stmt = select(attendance_t.c.day, func.count().label("n")).where(days).group_by(attendance_t.c.day)
+    taken = (await tx.session.execute(stmt.order_by(attendance_t.c.day))).all()
+    if not taken:
+        return
+    if not clear_marks:
+        raise DomainError(
+            "MARKS_EXIST",
+            f"Attendance was already taken on {', '.join(f'{t.day:%B} {t.day.day}' for t in taken)}.",
+            details={"marks": sum(t.n for t in taken), "days": [t.day.isoformat() for t in taken]},
+        )
+    await tx.session.execute(delete(attendance_t).where(days))
+    tx.audit(actor, "attendance.cleared", "calendar", None, days={t.day.isoformat(): t.n for t in taken})
 
 
 async def send_absence_alerts(tx: EngineTx) -> int:

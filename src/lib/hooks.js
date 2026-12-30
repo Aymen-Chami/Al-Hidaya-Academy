@@ -88,7 +88,8 @@ export function useAction(notify) {
       setBusy(key);
       try {
         const result = await action();
-        if (success) notify(typeof success === "function" ? success(result) : success);
+        const text = typeof success === "function" ? success(result) : success;
+        if (text) notify(text);
         return result;
       } catch (e) {
         notify(e.message || "That didn't work. Please try again.", "error");

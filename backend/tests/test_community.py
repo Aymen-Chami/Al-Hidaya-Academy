@@ -159,17 +159,59 @@ async def test_a_day_off_stops_attendance_newsletters_and_absences(app, at):
         assert (await c.put(url, json={"marks": [{"student_id": kid, "status": None}]})).status_code == 204
 
 
-async def test_school_closed_after_marks_were_saved_owes_no_newsletter(app, at):
+async def test_closing_a_day_with_attendance_asks_first_and_then_clears_it(app, at):
     principal, _, (kid,), [(cls, teacher)] = await school()
     at(2026, 10, 4)
-    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{kid}": "on_time"})
-    async with await f.login(app, teacher) as c:
-        assert (await c.get(f"{V1}/me/alerts")).json()["newsletters"] == 1
-        async with await f.login(app, principal) as p:
-            event = {"kind": "no_class", "title": "Snow", "first_day": SUNDAYS[0], "last_day": SUNDAYS[0]}
-            assert (await p.post(f"{V1}/calendar/events", json=event)).status_code == 201
-        assert (await c.get(f"{V1}/me/alerts")).json()["newsletters"] == 0
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{kid}": "absent"})
+    async with await f.login(app, teacher) as t, await f.login(app, principal) as c:
+        assert (await t.get(f"{V1}/me/alerts")).json()["newsletters"] == 1
+        event = {"kind": "no_class", "title": "Snow", "first_day": SUNDAYS[0], "last_day": SUNDAYS[0]}
+        r = await c.post(f"{V1}/calendar/events", json=event)
+        error = r.json()["error"]
+        assert (error["code"], error["details"]["marks"]) == ("MARKS_EXIST", 1) and "October 4" in error["message"]
+        assert (await c.get(f"{V1}/calendar")).json()["events"] == [] and len(await marks()) == 1
+        # An exam that day is no problem, but turning it into a day off asks too.
+        exam = await c.post(f"{V1}/calendar/events", json={**event, "kind": "exam"})
+        url = f"{V1}/calendar/events/{exam.json()['id']}"
+        assert (await c.put(url, json=event)).json()["error"]["code"] == "MARKS_EXIST"
+        assert (await c.put(url, json={**event, "clear_marks": True})).status_code == 204
+        assert await marks() == []
+        assert (await t.get(f"{V1}/me/alerts")).json()["newsletters"] == 0
+    at(2026, 10, 4, hour=21)
+    await run_scheduled()
+    assert await f.outbox("absence_alert") == []  # nobody is told their child missed a snow day
     assert await f.outbox("announcement") == []  # only when asked
+
+
+async def test_a_new_school_year_starts_without_last_years_news_and_joiners(app, at):
+    principal, fam, (kid,), [(cls, teacher)] = await school()
+    at(2026, 10, 4)
+    await run_scheduled()
+    async with await f.login(app, teacher) as c:
+        body = {"covered": "Last year", "homework": "Read"}
+        assert (await c.put(f"{V1}/newsletters/{cls}/{SUNDAYS[0]}", json=body)).is_success
+    async with await f.login(app, fam) as c:
+        assert len((await c.get(f"{V1}/me/newsletters")).json()) == len((await c.get(f"{V1}/me/homework")).json()) == 1
+    at(2026, 10, 5)
+    async with await f.login(app, principal) as c:
+        assert (await c.post(f"{V1}/admin/year-reset", json={"confirm": True})).status_code == 201
+        assert (await c.post(f"{V1}/admin/classes/{cls}/enrollments", json={"student_id": kid})).is_success
+    async with engine_tx() as tx:
+        await record_changes(tx)
+    async with get_db().sessionmaker() as session:
+        rows = (await session.execute(select(enrollment_changes_t).order_by(enrollment_changes_t.c.id))).all()
+    assert [(r.joined, r.counted) for r in rows][-2:] == [(False, False), (True, False)]  # not "new"
+    async with await f.login(app, fam) as c:
+        assert (await c.get(f"{V1}/me/newsletters")).json() == (await c.get(f"{V1}/me/homework")).json() == []
+
+
+async def test_deactivated_families_are_not_emailed_about_their_children(app, at):
+    principal, fam, _, [(cls, _)] = await school()
+    async with await f.login(app, principal) as c:
+        assert (await c.patch(f"{V1}/admin/users/{fam.id}", json={"is_active": False})).is_success
+        before = len(await f.outbox())
+        assert (await c.delete(f"{V1}/admin/classes/{cls}")).is_success
+    assert len(await f.outbox()) == before
 
 
 def test_calendar_text_is_escaped_and_folded():

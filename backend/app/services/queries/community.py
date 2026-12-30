@@ -9,6 +9,7 @@ from app.core import clock
 from app.core.school_year import school_year_of
 from app.models import (
     absence_reports_t,
+    archives_t,
     classes_t,
     enrollments_t,
     event_sheets_t,
@@ -127,9 +128,11 @@ def event_announcement(event: dict, cal: dict) -> dict[str, str]:
 
 async def homework(session: AsyncSession, family_id: int) -> list[dict]:
     """The latest homework in each class this family's children are approved in, per child."""
+    last_reset = (await session.execute(select(func.max(archives_t.c.created_at)))).scalar_one()
+    this_year = [newsletters_t.c.created_at > last_reset] if last_reset else []
     newest = (
         select(newsletters_t.c.class_id, func.max(newsletters_t.c.sunday).label("sunday"))
-        .where(newsletters_t.c.sunday >= clock.school_today() - timedelta(days=HOMEWORK_DAYS))
+        .where(newsletters_t.c.sunday >= clock.school_today() - timedelta(days=HOMEWORK_DAYS), *this_year)
         .group_by(newsletters_t.c.class_id)
         .subquery("newest")
     )

@@ -102,6 +102,16 @@ async def test_preview_then_import_and_again(app):
     assert await f.outbox() == []
 
 
+async def test_marks_on_a_day_off_are_left_out(app):
+    async with await f.login(app, await f.create_user(Role.PRINCIPAL)) as c:
+        off = {"kind": "no_class", "title": "Eid", "first_day": "2026-09-27", "last_day": "2026-09-27"}
+        assert (await c.post(f"{V1}/calendar/events", json=off)).status_code == 201
+        tables = (await preview(c, workbook(AMAL))).json()["tables"][:1]
+        result = (await c.post(f"{V1}/admin/import", json={"tables": tables})).json()
+    assert {day for _, day, _ in await marks()} == {20}
+    assert result["skipped"] == ["September 27: no class that day (Eid)."]
+
+
 async def test_students_who_cannot_be_enrolled_are_reported(app):
     full = await f.create_class(capacity=1)
     async with await f.login(app, await f.create_user(Role.PRINCIPAL)) as c:

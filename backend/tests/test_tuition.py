@@ -291,3 +291,76 @@ async def test_no_fees_no_charges(app, at):
         assert (await c.get(f"{V1}/tuition/settings")).json() is None
         bad = {**FEES, "last_month": date(2025, 1, 1).isoformat()}
         assert (await c.put(f"{V1}/tuition/settings", json=bad)).status_code == 422
+
+
+async def save_fees(app, principal, **changes):
+    async with await f.login(app, principal) as c:
+        assert (await c.put(f"{V1}/tuition/settings", json={**FEES, **changes})).status_code == 204
+
+
+async def notice(app, fam, charge):
+    async with await f.login(app, fam) as c:
+        body = {"amount_cents": charge["amount_cents"], "method": "zelle", "sent_on": "2026-10-01"}
+        r = await c.put(f"{V1}/me/payments/{charge['id']}/notice", json=body)
+        assert r.is_success, r.text
+
+
+async def test_a_new_due_day_moves_bills_that_are_not_due_yet(app, at):
+    principal, fam = await start(app)
+    at(2026, 10, 28)
+    await run_scheduled()
+    dues = [c["due_date"] for c in await charges_of(app, fam)]
+    assert dues == ["2026-10-05", "2026-11-05"]
+    await save_fees(app, principal, due_day=15)
+    assert [c["due_date"] for c in await charges_of(app, fam)] == ["2026-10-05", "2026-11-15"]
+    await save_fees(app, principal, due_day=1)
+    assert (await charges_of(app, fam))[-1]["due_date"] == "2026-11-01"
+
+
+async def test_a_late_joiners_first_week_survives_other_changes(app, at):
+    at(2026, 10, 20)
+    principal, fam = await start(app)
+    assert (await charges_of(app, fam))[0]["due_date"] == "2026-10-27"
+    await save_fees(app, principal, monthly_cents=6000)
+    first = (await charges_of(app, fam))[0]
+    assert (first["due_date"], first["amount_cents"]) == ("2026-10-27", 6000)
+
+
+async def test_fewer_billed_months_take_back_bills_that_are_not_due_yet(app, at):
+    principal, fam = await start(app)
+    at(2026, 10, 28)
+    await run_scheduled()
+    await save_fees(app, principal, last_month="2026-10-01")
+    assert [c["label"] for c in await charges_of(app, fam)] == ["October 2026"]
+
+
+async def test_moving_the_first_month_never_bills_a_quarter_twice(app, at):
+    principal, fam = await start(app)
+    await set_plan(principal, fam, TuitionPlan.QUARTERLY)
+    at(2026, 12, 28)
+    await run_scheduled()
+    winter = next(c for c in await charges_of(app, fam) if c["due_date"] == "2027-01-05")
+    await pay(app, principal, winter, 14000, paid_on="2026-12-28")
+    await save_fees(app, principal, first_month="2027-02-01")
+    at(2027, 1, 30)
+    await run_scheduled()
+    assert [c["id"] for c in await charges_of(app, fam) if c["due_date"] >= "2027"] == [winter["id"]]
+
+
+async def test_a_payment_a_parent_reported_is_never_lost_or_changed(app, at):
+    principal, fam = await start(app)
+    at(2026, 10, 28)
+    await run_scheduled()
+    november = (await charges_of(app, fam))[-1]
+    await notice(app, fam, november)
+    async with await f.login(app, fam) as c:
+        before = (await c.get(f"{V1}/me/alerts")).json()["payments"]
+    await save_fees(app, principal, monthly_cents=4000, due_day=9, last_month="2026-10-01")
+    async with await f.login(app, principal) as c:  # leaves the school
+        for cls in (await c.get(f"{V1}/admin/classes")).json():
+            for s in cls["roster"]:
+                assert (await c.delete(f"{V1}/admin/enrollments/{s['enrollment_id']}")).is_success
+    await run_scheduled()
+    kept = (await charges_of(app, fam))[-1]
+    assert (kept["id"], kept["amount_cents"], kept["due_date"]) == (november["id"], 5000, "2026-11-05")
+    assert kept["notice"] and before == 1  # October is still owed; November waits for the Principal

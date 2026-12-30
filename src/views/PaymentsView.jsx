@@ -419,7 +419,12 @@ function FeesForm({ saved, notify, onSaved }) {
   return (
     <form className="panel" onSubmit={submit}>
       <h2 className="panel__title">Fees</h2>
-      <p className="panel__subtitle">Changes apply to current and future charges that nobody has paid toward yet.</p>
+      <p className="panel__subtitle">Changes apply to current and future charges that nobody has paid toward yet. A new due day or month applies to bills that aren't due yet.</p>
+      {saved && f.last < toDay(new Date()).slice(0, 7) && (
+        <p className="notice" role="status">
+          The last month billed has passed, so families get no new bills. Set the months for the new school year.
+        </p>
+      )}
       <div className="form-row section-gap--sm">
         <Field label="Monthly fee ($)" hint="For the first child.">
           <input className="input" inputMode="decimal" required placeholder="50.00" {...bind("monthly")} />

@@ -92,10 +92,20 @@ async def remove_entry(tx: EngineTx, actor: Actor, entry_id: int) -> None:
     tx.audit(actor, "timesheet.entry_removed", "time_entry", entry_id, **before)
 
 
+async def _require_paid_person(tx: EngineTx, user_id: int) -> Any:
+    """A teacher, or someone who has since changed role but still has hours to be paid for."""
+    has_hours = select(time_entries_t.c.id).where(time_entries_t.c.teacher_id == user_id).exists()
+    stmt = select(users_t).where(users_t.c.id == user_id, (users_t.c.role == Role.TEACHER) | has_hours)
+    person = (await tx.session.execute(stmt)).first()
+    if person is None:
+        raise not_found("Teacher")
+    return person
+
+
 async def set_pay(tx: EngineTx, actor: Actor, teacher_id: int, month: date, values: dict[str, Any]) -> None:
     """Enters or changes the payment for a month and closes its hours. `minutes` is what the Principal
     was looking at, so an amount is never saved for hours that changed meanwhile."""
-    teacher = await _require_teacher(tx, teacher_id)
+    teacher = await _require_paid_person(tx, teacher_id)
     span = month_of(month)
     if span.start > clock.school_today():
         raise DomainError("FUTURE_DATE", "That month hasn't started.", status_code=422)

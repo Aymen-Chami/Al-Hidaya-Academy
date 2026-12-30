@@ -171,8 +171,10 @@ without a refresh.
 
 - Management and the Principal set the first and last day of school and add No class, Exam and Event dates.
   Every Sunday in between is a class day, except on No class dates.
-- On a **No class** day nobody can take attendance (marks already saved can be cleared), no newsletter is
+- On a **No class** day nobody can take attendance, no newsletter is
   needed, parents can't report an absence, and absences reported before are left alone.
+- If attendance was already taken on a day that becomes "No class", the app asks before removing those marks, so
+  reports never count children as absent when there was no school. An Excel import leaves such days out.
 - A new date can also be posted as an announcement to families and staff (**Tell parents and staff**).
   Changing or removing a date later emails nobody.
 - It shows one month at a time: a grid with holidays, exams, events and class days in color, and a list beside it.
@@ -211,7 +213,7 @@ without a refresh.
 - **Reports**: seats and waitlists, late arrivals, enrollment by month and, for the Principal only, how teachers
   keep up over the last 4 school days. Other never counts as absent.
 - Enrollment is recorded from the first time this version runs (`engine/enrollment_log.py`). The children already
-  there, and everyone leaving at the yearly reset, aren't counted as joining or leaving.
+  there, and everyone leaving at the yearly reset or coming back after it, aren't counted as joining or leaving.
 
 ### Removing a child
 
@@ -259,7 +261,8 @@ without a refresh.
   chooses monthly or quarterly per family (monthly by default). Only the Principal sees Payments.
 - Charges are created 14 days before they're due for families with an approved child, starting with the
   month the first child was approved. If that month's due day has passed, they get 7 days.
-- Current charges follow fee and enrollment changes until someone pays toward them or edits them.
+- Current charges follow fee and enrollment changes until someone pays toward them, says they paid, or edits them.
+- A new due day or first/last month applies to bills that aren't due yet.
 - A quarter finishes on the plan it began with once anything in it is paid, so nobody is billed twice.
 - Payments (cash, Zelle, PayPal, card, check, other) are recorded by hand. The app never moves money.
 - A parent can say **I sent a payment**. It counts only once the Principal confirms it. Reminders for that charge

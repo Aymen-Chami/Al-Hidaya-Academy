@@ -8,13 +8,24 @@ import { isAdmin, useAuth } from "../auth/context";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
-import { formatDay, formatDays, toDay } from "../lib/domain";
+import { formatDay, formatDays, plural, toDay } from "../lib/domain";
 
 const KINDS = { no_class: { label: "No class", tone: "danger" }, exam: { label: "Exam", tone: "warning" }, event: { label: "Event", tone: "info" } };
 const monthName = (m) => formatDay(`${m}-01`, { month: "long", year: "numeric" });
 const addMonths = (m, n) => {
   const [y, mo] = m.split("-").map(Number);
   return toDay(new Date(y, mo - 1 + n, 1)).slice(0, 7);
+};
+
+// Attendance already taken on a new day off comes back as a question instead of an error.
+const askAboutMarks = async (save) => {
+  try {
+    await save();
+    return { saved: true };
+  } catch (e) {
+    if (e.code !== "MARKS_EXIST") throw e;
+    return { conflict: e };
+  }
 };
 
 export default function CalendarView({ notify }) {
@@ -57,7 +68,12 @@ export default function CalendarView({ notify }) {
         <EventForm
           busy={busy === "add"}
           onSubmit={async (fields) => {
-            if (await run("add", () => calendarApi.add(fields), { success: fields.announce ? "Added, and the email is on its way." : "Added.", after: cal.reload })) setAdding(false);
+            const r = await run("add", () => askAboutMarks(() => calendarApi.add(fields)), {
+              success: ({ saved }) => saved && (fields.announce ? "Added, and the email is on its way." : "Added."),
+              after: cal.reload,
+            });
+            if (r?.saved) setAdding(false);
+            return r?.conflict;
           }}
         />
       )}
@@ -151,7 +167,9 @@ function CalendarRow({ entry: e, admin, run, busy, reload }) {
             busy={busy === e.key}
             onCancel={() => setMode(null)}
             onSubmit={async (fields) => {
-              if (await run(e.key, async () => (await calendarApi.edit(e.id, fields), true), { success: "Saved.", after: reload })) setMode(null);
+              const r = await run(e.key, () => askAboutMarks(() => calendarApi.edit(e.id, fields)), { success: ({ saved }) => saved && "Saved.", after: reload });
+              if (r?.saved) setMode(null);
+              return r?.conflict;
             }}
           />
         </div>
@@ -202,9 +220,14 @@ function EventForm({ saved, busy, onSubmit, onCancel }) {
     ...(!saved && { announce: false }),
   }));
   const over = Boolean(f.first_day) && (f.last_day || f.first_day) < toDay(new Date());
-  const bind = (key) => ({ value: f[key], onChange: (e) => setF((x) => ({ ...x, [key]: e.target.value })) });
+  const [conflict, setConflict] = useState(null);
+  const bind = (key) => ({ value: f[key], onChange: (e) => (setConflict(null), setF((x) => ({ ...x, [key]: e.target.value }))) });
+  const submit = async (clear) => {
+    const fields = { ...f, title: f.title.trim(), last_day: f.last_day || f.first_day, ...(!saved && { announce: f.announce && !over }) };
+    setConflict((await onSubmit(clear ? { ...fields, clear_marks: true } : fields)) ?? null);
+  };
   return (
-    <form className={cx("stack", !saved && "panel section-gap")} onSubmit={(e) => (e.preventDefault(), onSubmit({ ...f, title: f.title.trim(), last_day: f.last_day || f.first_day, ...(!saved && { announce: f.announce && !over }) }))}>
+    <form className={cx("stack", !saved && "panel section-gap")} onSubmit={(e) => (e.preventDefault(), submit(false))}>
       <div className="form-grid form-grid--even">
         <Field label="Type">
           <select className="input" {...bind("kind")}>
@@ -236,6 +259,16 @@ function EventForm({ saved, busy, onSubmit, onCancel }) {
             <span className="table__sub">Posts an announcement and emails it right away.</span>
           </span>
         </label>
+      )}
+      {conflict && (
+        <ConfirmStrip
+          title={conflict.message}
+          body={`A day without class can't have attendance. Continuing removes ${plural(conflict.details.marks, "mark")}. To keep them, change the dates instead.`}
+          confirmLabel="Remove attendance and save"
+          busy={busy}
+          onCancel={() => setConflict(null)}
+          onConfirm={() => submit(true)}
+        />
       )}
       <div className="inline-form">
         <ActionButton type="submit" className="btn btn--primary" busy={busy} disabled={!f.title.trim() || !f.first_day}>

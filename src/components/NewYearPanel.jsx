@@ -77,6 +77,23 @@ export default function NewYearPanel({ run, busy, onReset, navigate }) {
           onConfirm={reset}
         />
       )}
+      <div className="year-panel__archives">
+        <h3 className="year-panel__subtitle">After the reset, set these for the new year</h3>
+        <ul>
+          <li>
+            <span>First and last day of school, and days off:</span>
+            <button type="button" className="btn btn--link" onClick={() => navigate("calendar")}>
+              Calendar
+            </button>
+          </li>
+          <li>
+            <span>First and last month billed. Without this, families get no new bills:</span>
+            <button type="button" className="btn btn--link" onClick={() => navigate("payments")}>
+              Payments
+            </button>
+          </li>
+        </ul>
+      </div>
       {archives.data?.length > 0 && (
         <div className="year-panel__archives">
           <h3 className="year-panel__subtitle">Previous years</h3>

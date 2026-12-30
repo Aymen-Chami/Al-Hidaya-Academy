@@ -180,7 +180,11 @@ async def delete_class(tx: EngineTx, actor: Actor, class_id: int) -> None:
             .select_from(enrollments_t)
             .join(students_t, students_t.c.id == enrollments_t.c.student_id)
             .join(users_t, users_t.c.id == students_t.c.family_id)
-            .where(enrollments_t.c.class_id == cls["id"], enrollments_t.c.status.in_(ACTIVE_STATUSES))
+            .where(
+                enrollments_t.c.class_id == cls["id"],
+                enrollments_t.c.status.in_(ACTIVE_STATUSES),
+                users_t.c.is_active.is_(True),
+            )
         )
     ).all()
     waitlisted = (
@@ -189,7 +193,7 @@ async def delete_class(tx: EngineTx, actor: Actor, class_id: int) -> None:
             .select_from(waitlist_t)
             .join(students_t, students_t.c.id == waitlist_t.c.student_id)
             .join(users_t, users_t.c.id == students_t.c.family_id)
-            .where(waitlist_t.c.class_id == cls["id"])
+            .where(waitlist_t.c.class_id == cls["id"], users_t.c.is_active.is_(True))
         )
     ).all()
     await tx.session.execute(delete(classes_t).where(classes_t.c.id == cls["id"]))

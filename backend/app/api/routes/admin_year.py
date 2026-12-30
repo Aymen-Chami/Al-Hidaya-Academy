@@ -33,7 +33,9 @@ def _file(content: bytes, filename: str, media_type: str) -> Response:
 async def current_enrollment_pdf(user: PrincipalUser, session: SessionDep) -> Response:
     """The enrollment as it stands now. Changes nothing."""
     now = clock.utcnow()
-    return _file(render_enrollment_pdf(await report.enrollment_report(session), now), report_filename(now), PDF)
+    data = await report.enrollment_report(session)
+    await session.commit()  # done reading: don't hold the connection while drawing
+    return _file(await asyncio.to_thread(render_enrollment_pdf, data, now), report_filename(now), PDF)
 
 
 @router.get("/students.xlsx")
@@ -42,6 +44,7 @@ async def current_students_excel(user: PrincipalUser, session: SessionDep, blank
     if blank:
         return _file(render_students_xlsx(None, []), "al-hidayah-students-blank.xlsx", XLSX)
     data, marks = await report.enrollment_report(session), await report.all_marks(session)
+    await session.commit()
     content = await asyncio.to_thread(render_students_xlsx, data, marks)
     return _file(content, students_filename(clock.utcnow()), XLSX)
 

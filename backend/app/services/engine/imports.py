@@ -22,6 +22,7 @@ from app.services.engine.classes import create_class
 from app.services.engine.enrollments import staff_enroll
 from app.services.engine.people import create_student, link_to_family
 from app.services.engine.tx import Actor, EngineTx, first_time
+from app.services.queries.community import day_off
 from app.services.students_xlsx import StudentList
 
 NEW_CLASS_CAPACITY = 20
@@ -202,6 +203,9 @@ async def run_import(tx: EngineTx, actor: Actor, tables: list[dict[str, Any]]) -
     last_day = clock.school_today()
     result = {"classes_created": 0, "students_created": 0, "enrolled": 0, "marks_added": 0, "skipped": []}
     rows = []
+    marked_days = {day for t in tables for s in t["students"] for day in s["marks"]}
+    closed = {day: off for day in sorted(marked_days) if (off := await day_off(tx.session, day))}
+    result["skipped"] += [f"{d:%B} {d.day}: no class that day ({off})." for d, off in closed.items()]
     for t in tables:
         class_id = t["class_id"]
         if class_id is None:
@@ -248,7 +252,7 @@ async def run_import(tx: EngineTx, actor: Actor, tables: list[dict[str, Any]]) -
                     continue
                 result["enrolled"] += 1
             for day, status in s["marks"].items():
-                if day > last_day:
+                if day > last_day or day in closed:
                     continue
                 rows.append(
                     {

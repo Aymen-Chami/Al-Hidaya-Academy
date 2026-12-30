@@ -47,7 +47,10 @@ async def get_student(tx: EngineTx, student_id: int) -> StudentInfo | None:
                 students_t.c.last_name,
                 users_t.c.email.label("family_email"),
             )
-            .select_from(students_t.outerjoin(users_t, users_t.c.id == students_t.c.family_id))
+            # A deactivated account keeps its children but isn't emailed.
+            .select_from(
+                students_t.outerjoin(users_t, (users_t.c.id == students_t.c.family_id) & users_t.c.is_active.is_(True))
+            )
             .where(students_t.c.id == student_id)
         )
     ).first()

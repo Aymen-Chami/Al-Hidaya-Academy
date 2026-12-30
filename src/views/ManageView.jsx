@@ -507,7 +507,6 @@ function StudentPicker({ classLabel, onPick, onCreate, busy, principal }) {
   const searching = debounced.length >= 2;
   const fetcher = useMemo(() => () => adminApi.students(debounced), [debounced]);
   const results = useResource(fetcher, { interval: 0, enabled: searching });
-  const listId = useId();
   const name = splitName(q);
   const list = searching ? (results.data ?? []).slice(0, 6) : [];
   const exact = name && list.some((s) => `${s.first_name} ${s.last_name}`.toLowerCase() === q.trim().toLowerCase());
@@ -524,16 +523,14 @@ function StudentPicker({ classLabel, onPick, onCreate, busy, principal }) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Add a student — search name or family email"
           aria-label={`Add a student to ${classLabel}`}
-          aria-controls={listId}
-          aria-expanded={q.trim().length > 0}
           autoComplete="off"
           disabled={busy}
         />
       </div>
       {q.trim().length > 0 && (
-        <ul className="picker__list" id={listId} role="listbox" aria-label="Matching students">
+        <ul className="picker__list" aria-label="Matching students">
           {list.map((s) => (
-            <li key={s.id} role="option" aria-selected="false">
+            <li key={s.id}>
               <button
                 type="button"
                 className="picker__option"
