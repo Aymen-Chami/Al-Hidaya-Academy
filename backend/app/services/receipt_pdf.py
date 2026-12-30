@@ -123,6 +123,7 @@ def _one(pdf: _Receipt, p: dict) -> None:
 def _many(pdf: _Receipt, payments: list[dict]) -> None:
     pdf.set_font("DejaVu", size=8.5)
     pdf.set_text_color(*INK)
+    pdf.set_fill_color(255, 255, 255)
     pdf.set_draw_color(225)
     with pdf.table(
         col_widths=(25, 29, 62, 38, 17, 21),
@@ -162,10 +163,4 @@ def render_receipt_pdf(payments: list[dict], payer: dict, school: dict, today: d
         _many(pdf, payments)
     else:
         _one(pdf, first)
-    pdf.ln(9)
-    pdf.keep_together(12)
-    width = pdf.w - 2 * MARGIN
-    pdf.text_at(
-        MARGIN, width, "Jazakum Allahu khairan. Thank you for supporting your child's learning.", 10.5, NAVY, bold=True
-    )
     return bytes(pdf.output())

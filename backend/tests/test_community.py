@@ -348,7 +348,7 @@ async def test_receipts_have_what_an_expense_claim_needs(app, at):
     async with await f.login(app, fam) as c:
         await c.put(f"{V1}/me/receipt-address", json={"address": ""})
         one, year = await text(c, payment_id=payment), await text(c, year=2026)
-        assert "PAID IN FULL" in one and "New building" in one and "1 Main St" not in one
+        assert "PAID IN FULL" in one and "New building" in one and "1 Main St" not in one and "Jazakum" not in one
         assert "$50.00" in year and year.count("R-2026-") == 2
 
 
