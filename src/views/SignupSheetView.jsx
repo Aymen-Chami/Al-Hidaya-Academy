@@ -64,11 +64,6 @@ export default function SignupSheetView({ notify, navigate }) {
     overviewRes.reload();
   };
 
-  const scrollToPeriods = () => {
-    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    periodsRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-  };
-
   if (classesRes.loading) return <LoadingState />;
   if (!classesRes.data) return <ErrorState error={classesRes.error} onRetry={classesRes.reload} title="We couldn't load the classes" />;
 
@@ -82,6 +77,23 @@ export default function SignupSheetView({ notify, navigate }) {
   const enrollmentByClass = new Map((child?.enrollments ?? []).map((e) => [e.class_id, e]));
   const waitlistByClass = new Map((child?.waitlist ?? []).map((w) => [w.class_id, w]));
   const activeInPeriod = (p) => (child?.enrollments ?? []).some((e) => e.period === p && isActive(e.status));
+
+  // Opens the first period where the child still needs a class, preferring one with open seats.
+  const findClass = () => {
+    const needed = PERIODS.filter((p) => !activeInPeriod(p) && open.some((c) => c.period === p));
+    const next = needed.find((p) => open.some((c) => c.period === p && c.seats_available > 0)) ?? needed[0];
+    if (!next) {
+      notify(open.length === 0 ? "No classes are open for sign-up yet." : `${child.first_name} already has a class in every period that's open.`);
+      return;
+    }
+    setQuery("");
+    setCollapsed((prev) => ({ ...prev, [next]: false }));
+    const card = periodsRef.current?.querySelector(`.period-tile[data-period="${next}"]`);
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    card?.focus({ preventScroll: true });
+    // Once the classes have opened: before that the page may be too short to scroll that far.
+    setTimeout(() => card?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }), reduceMotion ? 50 : 450);
+  };
 
   const actions = {
     signUp: (c) =>
@@ -115,7 +127,7 @@ export default function SignupSheetView({ notify, navigate }) {
             loading={overviewRes.loading}
             child={child}
             onSelect={selectChild}
-            onFind={scrollToPeriods}
+            onFind={findClass}
             onAdd={async (first, last) => {
               const created = await run("add-child", () => familyApi.addStudent(first, last), {
                 success: `${first} was added.`,

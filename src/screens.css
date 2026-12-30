@@ -3712,3 +3712,8 @@ button.glance__card:hover,
     letter-spacing: 0.04em;
   }
 }
+
+/* "Find a class" scrolls to a period: keep a little air above it. */
+.period-tile {
+  scroll-margin-top: var(--space-5);
+}
