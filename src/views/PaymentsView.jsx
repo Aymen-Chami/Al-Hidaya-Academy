@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { CreditCard, Download, Pencil, Plus, Settings2, Trash2, Users } from "lucide-react";
 import { tuitionApi } from "../api/endpoints";
 import DataTable from "../components/DataTable";
+import PaymentUpload from "../components/PaymentUpload";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, parseUsd, plural, schoolQuarters, schoolYear, toDay, usd } from "../lib/domain";
@@ -11,6 +12,7 @@ import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, parseUsd, plural, 
 const TABS = [
   { value: "report", label: "Who paid" },
   { value: "families", label: "Families" },
+  { value: "upload", label: "Upload" },
   { value: "fees", label: "Fees and reminders" },
 ];
 
@@ -24,6 +26,7 @@ export default function PaymentsView({ notify }) {
       </div>
       {tab === "report" && <Report notify={notify} onSetUp={() => setTab("fees")} />}
       {tab === "families" && <Families notify={notify} />}
+      {tab === "upload" && <PaymentUpload notify={notify} onDone={() => setTab("report")} />}
       {tab === "fees" && <Fees notify={notify} onSaved={() => setTab("report")} />}
     </div>
   );
@@ -44,7 +47,7 @@ function Report({ notify, onSetUp }) {
   const { run, busy } = useAction(notify);
   const r = report.data;
   const q = query.trim().toLowerCase();
-  const found = (r?.charges ?? []).filter((c) => !q || `${fullName(c.family)} ${c.family.email}`.toLowerCase().includes(q));
+  const found = (r?.charges ?? []).filter((c) => !q || `${fullName(c.family)} ${c.family.email} ${c.family.father ?? ""} ${c.family.mother ?? ""}`.toLowerCase().includes(q));
   const unpaid = found.filter((c) => !isSettled(c));
   const shown = show === "all" ? found : show === "unpaid" ? unpaid : found.filter(isSettled);
 
@@ -148,6 +151,7 @@ function Charges({ label, charges, notify, reload }) {
         <>
           <strong>{fullName(c.family)}</strong>
           <span className="table__sub">{[c.family.email, c.family.phone].filter(Boolean).join(" · ")}</span>
+          {(c.family.father || c.family.mother) && <span className="table__sub">Parents: {[c.family.father, c.family.mother].filter(Boolean).join(" and ")}</span>}
         </>
       ),
     },

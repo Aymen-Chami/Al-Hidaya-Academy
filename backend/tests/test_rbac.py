@@ -139,6 +139,8 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/tuition/charges/{charge_id}"): PRINCIPAL,
     ("POST", "/tuition/charges/{charge_id}/payments"): PRINCIPAL,
     ("DELETE", "/tuition/payments/{payment_id}"): PRINCIPAL,
+    ("GET", "/tuition/payments.xlsx"): PRINCIPAL,
+    ("POST", "/tuition/import"): PRINCIPAL,
     ("GET", "/progress/classes/{class_id}"): CAN_TEACH,
     ("POST", "/progress/classes/{class_id}/skills"): CAN_TEACH,
     ("DELETE", "/progress/skills/{skill_id}"): CAN_TEACH,

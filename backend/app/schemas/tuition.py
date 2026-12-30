@@ -106,6 +106,8 @@ class FamilyContact(Schema):
     last_name: str
     email: str
     phone: str | None
+    father: str | None
+    mother: str | None
 
 
 class ReportChargeOut(ChargeOut):
@@ -126,3 +128,24 @@ class TuitionReportOut(Schema):
 class MyPaymentsOut(Schema):
     instructions: str
     charges: list[ChargeOut]
+
+
+class ImportedPaymentOut(Schema):
+    row: int
+    student: str
+    parent: str
+    status: Literal["recorded", "already", "unpaid", "problem"]
+    label: str | None
+    amount_cents: int | None
+    method: PaymentMethod | None
+    paid_on: date | None
+    detail: str | None
+    plan: TuitionPlan | None  # the family changes to this plan
+    account: Literal["created", "linked"] | None
+
+
+class PaymentImportOut(Schema):
+    saved: bool
+    recorded: int
+    recorded_cents: int
+    rows: list[ImportedPaymentOut]

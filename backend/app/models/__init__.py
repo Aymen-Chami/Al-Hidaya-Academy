@@ -30,7 +30,7 @@ from app.models.outbox import AuditEvent, OutboxEmail
 from app.models.progress import ClassSkill, PointRedemption, SkillEntry, StarAward, TeacherComment
 from app.models.school_class import SchoolClass
 from app.models.student import Student, StudentSafety
-from app.models.tuition import FamilyPlan, Payment, TuitionCharge, TuitionSettings
+from app.models.tuition import FamilyParents, FamilyPlan, Payment, TuitionCharge, TuitionSettings
 from app.models.user import User
 
 # Core table handles, used by the enrollment engine and read queries (no ORM identity map involved).
@@ -52,6 +52,7 @@ tuition_settings_t = TuitionSettings.__table__
 family_plans_t = FamilyPlan.__table__
 charges_t = TuitionCharge.__table__
 payments_t = Payment.__table__
+family_parents_t = FamilyParents.__table__
 skills_t = ClassSkill.__table__
 skill_entries_t = SkillEntry.__table__
 comments_t = TeacherComment.__table__
@@ -134,6 +135,7 @@ __all__ = [
     "enrollment_changes_t",
     "enrollments_t",
     "event_sheets_t",
+    "family_parents_t",
     "family_plans_t",
     "follow_up_settings_t",
     "homework_done_t",

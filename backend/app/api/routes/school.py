@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.api.deps import AdminUser, CanTeachUser, CurrentUser, PrincipalUser, SessionDep, actor
+from app.api.uploads import read_upload
 from app.core import clock
 from app.core.errors import bad_request, not_found
 from app.models import school_info_t, students_t
@@ -33,7 +34,7 @@ from app.schemas.school import (
     StudentImportOut,
     UnlinkedOut,
 )
-from app.services.attendance_xlsx import MAX_BYTES, open_workbook, read_attendance
+from app.services.attendance_xlsx import open_workbook, read_attendance
 from app.services.engine import announcements, imports, people
 from app.services.engine.tx import engine_tx
 from app.services.queries import insights, reports, school
@@ -173,14 +174,10 @@ async def get_insights(user: AdminUser, session: SessionDep) -> InsightsOut:
 @router.post("/admin/import/preview")
 async def preview_import(request: Request, user: PrincipalUser, session: SessionDep) -> ImportPreviewOut:
     """Send the .xlsx file as the request body. Nothing is saved; the file isn't kept."""
-    content = bytearray()
-    async for chunk in request.stream():
-        content += chunk
-        if len(content) > MAX_BYTES:
-            raise bad_request("FILE_TOO_LARGE", "That file is too large. The limit is 5 MB.")
+    content = await read_upload(request)
 
     def read():
-        book = open_workbook(bytes(content))
+        book = open_workbook(content)
         return read_attendance(book), read_students(book)
 
     attendance, students = await asyncio.to_thread(read)

@@ -3717,3 +3717,33 @@ button.glance__card:hover,
 .period-tile {
   scroll-margin-top: var(--space-5);
 }
+
+/* 27. Payment upload ------------------------------------------------------------------------------ */
+.upload-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+  gap: var(--space-4) var(--space-5);
+}
+
+.upload-steps > .btn {
+  justify-self: start;
+  margin-top: 1.75rem;
+}
+
+@media (max-width: 560px) {
+  .upload-steps > .btn {
+    margin-top: 0;
+    order: -1;
+  }
+}
+
+.upload-note {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+.upload-note--problem {
+  color: var(--color-danger);
+  font-weight: 600;
+}

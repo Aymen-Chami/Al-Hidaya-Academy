@@ -60,7 +60,7 @@ async def save_settings(tx: EngineTx, actor: Actor, values: dict[str, Any]) -> N
     await sync_charges(tx)
 
 
-async def set_plan(tx: EngineTx, actor: Actor, family_id: int, plan: TuitionPlan) -> None:
+async def set_plan(tx: EngineTx, actor: Actor, family_id: int, plan: TuitionPlan, *, sync: bool = True) -> None:
     """Switches how a family pays. Untouched current and coming charges are replaced; once something
     has been paid in a quarter, that quarter finishes on the old plan."""
     if not (await tx.session.execute(select(users_t.c.id).where(users_t.c.id == family_id))).first():
@@ -78,7 +78,8 @@ async def set_plan(tx: EngineTx, actor: Actor, family_id: int, plan: TuitionPlan
         )
     )
     tx.audit(actor, "tuition.plan_set", "user", family_id, plan=plan.value)
-    await sync_charges(tx)
+    if sync:
+        await sync_charges(tx)
 
 
 async def sync_charges(tx: EngineTx) -> None:

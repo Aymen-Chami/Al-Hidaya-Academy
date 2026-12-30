@@ -4,10 +4,11 @@ import asyncio
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, PrincipalUser, SessionDep, actor
+from app.api.uploads import read_upload
 from app.core import clock
 from app.core.errors import not_found
 from app.core.school_year import Span, month_of, quarter_of
@@ -18,14 +19,17 @@ from app.schemas.tuition import (
     BilledFamiliesOut,
     MyPaymentsOut,
     NoticeIn,
+    PaymentImportOut,
     PaymentIn,
     PlanIn,
     TuitionReportOut,
     TuitionSettingsIn,
     TuitionSettingsOut,
 )
+from app.services.engine import payment_import
 from app.services.engine import tuition as engine
 from app.services.engine.tx import engine_tx
+from app.services.payments_xlsx import read_payments, render_payments_xlsx
 from app.services.queries import tuition
 from app.services.receipt_pdf import render_receipt_pdf
 from app.services.tuition_pdf import render_tuition_pdf
@@ -172,3 +176,44 @@ async def record_payment(charge_id: int, body: PaymentIn, user: PrincipalUser) -
 async def remove_payment(payment_id: int, user: PrincipalUser) -> None:
     async with engine_tx() as tx:
         await engine.remove_payment(tx, actor(user), payment_id)
+
+
+# ---------------------------------------------------------------- payments from Excel
+
+
+@router.get("/tuition/payments.xlsx")
+async def payment_list(user: PrincipalUser, session: SessionDep, day: Containing = None) -> Response:
+    """The approved children with their family's bill for that month, to fill in and upload."""
+    day = day or clock.school_today()
+    rows = await tuition.payment_list(session, day)
+    await session.commit()
+    return Response(
+        await asyncio.to_thread(render_payments_xlsx, rows),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="payments-{day:%Y-%m}.xlsx"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+class _OnlyLookingError(Exception):
+    """Undoes the transaction of a preview."""
+
+
+@router.post("/tuition/import")
+async def import_payment_list(
+    request: Request, user: PrincipalUser, day: Containing = None, save: bool = False
+) -> PaymentImportOut:
+    """Send the .xlsx file as the request body. Without `save` the import runs and is undone, so what's
+    shown is exactly what saving would do."""
+    rows = await asyncio.to_thread(read_payments, await read_upload(request))
+    result: dict = {}
+    try:
+        async with engine_tx() as tx:
+            result = await payment_import.import_payments(tx, actor(user), rows, day or clock.school_today())
+            if not save:
+                raise _OnlyLookingError
+    except _OnlyLookingError:
+        pass
+    return PaymentImportOut.model_validate({**result, "saved": save})

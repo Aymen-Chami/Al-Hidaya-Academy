@@ -53,7 +53,7 @@ export async function downloadFile(path, query, fallbackName) {
 }
 
 // Sends a file as the raw request body.
-export const uploadFile = (path, file) => request(path, { method: "POST", file });
+export const uploadFile = (path, file, query) => request(path, { method: "POST", file, query });
 
 export async function request(path, { method = "GET", body, file, query, signal } = {}) {
   let url = BASE + path;

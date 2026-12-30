@@ -261,6 +261,15 @@ without a refresh.
   chooses monthly or quarterly per family (monthly by default). Only the Principal sees Payments.
 - Charges are created 14 days before they're due for families with an approved child, starting with the
   month the first child was approved. If that month's due day has passed, they get 7 days.
+- **Upload** (`services/payments_xlsx.py`, `engine/payment_import.py`): many payments at once from an Excel list with
+  a row per child: student, both parents' names and emails, plan, month, paid or not, amount, method and date. The
+  app makes the list with the approved children in it. Every row is shown first; nothing is saved until it's confirmed.
+  - A child is found by name, and by a parent's email or name or the Student no. when several share a name.
+  - The plan is changed first, then payments go on the bill for that month or quarter. An empty amount means
+    everything still owed. A payment that's already there isn't added twice.
+  - A child without a parent account is connected to the account with a parent's email. If there's none, one is made
+    for the parent to activate by signing up. Nothing is emailed then, but payment reminders go to it as usual.
+  - Both parents' names are kept (`family_parents`), shown in Who paid, and can be searched.
 - Current charges follow fee and enrollment changes until someone pays toward them, says they paid, or edits them.
 - A new due day or first/last month applies to bills that aren't due yet.
 - A quarter finishes on the plan it began with once anything in it is paid, so nobody is billed twice.

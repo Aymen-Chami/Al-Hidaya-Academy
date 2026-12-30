@@ -117,6 +117,9 @@ export const tuitionApi = {
   setAmount: (chargeId, amount_cents) => patch(`/tuition/charges/${chargeId}`, { amount_cents }),
   pay: (chargeId, fields) => post(`/tuition/charges/${chargeId}/payments`, fields),
   removePayment: (paymentId) => del(`/tuition/payments/${paymentId}`),
+  // Excel: the list to fill in, and reading it back. Without `save`, nothing is changed.
+  paymentList: (day) => downloadFile("/tuition/payments.xlsx", { day }, "payments.xlsx"),
+  importPayments: (file, day, save) => uploadFile("/tuition/import", file, { day, save }),
 };
 
 export const progressApi = {

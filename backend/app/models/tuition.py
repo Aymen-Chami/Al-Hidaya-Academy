@@ -45,6 +45,17 @@ class FamilyPlan(Base):
     plan: Mapped[TuitionPlan] = mapped_column(db_enum(TuitionPlan, "tuition_plan"))
 
 
+class FamilyParents(Base):
+    """Both parents' names, as the Principal's payment list gives them. An account has one name, but either
+    parent may be the one who pays."""
+
+    __tablename__ = "family_parents"
+
+    family_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    father: Mapped[str] = mapped_column(String(160))
+    mother: Mapped[str] = mapped_column(String(160))
+
+
 class TuitionCharge(Base):
     """What one family owes for one month or quarter."""
 

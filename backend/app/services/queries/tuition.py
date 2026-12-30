@@ -10,6 +10,7 @@ from app.core import clock
 from app.models import (
     charges_t,
     enrollments_t,
+    family_parents_t,
     family_plans_t,
     payment_notices_t,
     payments_t,
@@ -81,9 +82,17 @@ async def report(session: AsyncSession, start: date, end: date) -> dict:
     people = {
         u.id: u
         for u in await session.execute(
-            select(users_t.c.id, users_t.c.first_name, users_t.c.last_name, users_t.c.email, users_t.c.phone).where(
-                users_t.c.id.in_({c["family_id"] for c in charges})
+            select(
+                users_t.c.id,
+                users_t.c.first_name,
+                users_t.c.last_name,
+                users_t.c.email,
+                users_t.c.phone,
+                family_parents_t.c.father,
+                family_parents_t.c.mother,
             )
+            .outerjoin(family_parents_t, family_parents_t.c.family_id == users_t.c.id)
+            .where(users_t.c.id.in_({c["family_id"] for c in charges}))
         )
     }
     for c in charges:
@@ -94,6 +103,8 @@ async def report(session: AsyncSession, start: date, end: date) -> dict:
             "last_name": u.last_name,
             "email": u.email,
             "phone": u.phone,
+            "father": u.father or None,
+            "mother": u.mother or None,
         }
     charges.sort(key=lambda c: (c["family"]["last_name"].lower(), c["family"]["first_name"].lower(), c["period_start"]))
     by_method: dict[str, int] = {}
@@ -160,3 +171,39 @@ async def families(session: AsyncSession) -> dict:
         # Children without a family account can't be billed; the Principal is told how many.
         "children_without_family": unlinked,
     }
+
+
+async def payment_list(session: AsyncSession, day: date) -> list[dict]:
+    """A row per approved child for the Excel list, with their family's bill for the month of `day`."""
+    s, u, p = students_t.c, users_t.c, family_parents_t.c
+    here = select(enrollments_t.c.student_id).where(enrollments_t.c.status == EnrollmentStatus.APPROVED)
+    stmt = (
+        select(s.id, s.first_name, s.last_name, s.family_id, u.email, p.father, p.mother, family_plans_t.c.plan)
+        .add_columns(u.first_name.label("p_first"), u.last_name.label("p_last"))
+        .outerjoin(users_t, u.id == s.family_id)
+        .outerjoin(family_parents_t, p.family_id == s.family_id)
+        .outerjoin(family_plans_t, family_plans_t.c.family_id == s.family_id)
+        .where(s.id.in_(here))
+        .order_by(func.lower(s.last_name), func.lower(s.first_name), s.id)
+    )
+    bills = {
+        c["family_id"]: c
+        for c in await _charges(session, charges_t.c.period_start <= day, charges_t.c.period_end >= day)
+    }
+    out = []
+    for r in await session.execute(stmt):
+        bill = bills.get(r.family_id)
+        out.append(
+            {
+                "Student": f"{r.first_name} {r.last_name}",
+                "Parent account": f"{r.p_first} {r.p_last}, {r.email}" if r.email else "None yet",
+                "Father's name": r.father or None,
+                "Mother's name": r.mother or None,
+                "Plan": (r.plan or TuitionPlan.MONTHLY).value.capitalize() if r.email else None,
+                "For": bill["label"] if bill else f"{day:%B %Y}",
+                "Family still owes": bill["balance_cents"] / 100 if bill else None,
+                "Paid": ("No" if bill["balance_cents"] else "Yes") if bill else None,
+                "Student no.": r.id,
+            }
+        )
+    return out
