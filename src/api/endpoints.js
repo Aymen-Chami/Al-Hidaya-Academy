@@ -177,6 +177,8 @@ export const announcementsApi = {
   audiences: () => request("/announcements/audiences"),
   // { title, body } plus either audience (staff only) or class_id
   post: (fields) => post("/announcements", fields),
+  // Emails it to the person writing it only.
+  test: (fields) => post("/announcements/test", fields),
   edit: (id, fields) => put(`/announcements/${id}`, fields),
   remove: (id) => del(`/announcements/${id}`),
 };

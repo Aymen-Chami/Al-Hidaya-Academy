@@ -128,6 +128,7 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/announcements"): AUTH,
     ("GET", "/announcements/audiences"): CAN_TEACH,
     ("POST", "/announcements"): CAN_TEACH,
+    ("POST", "/announcements/test"): CAN_TEACH,
     ("PUT", "/announcements/{announcement_id}"): CAN_TEACH,
     ("DELETE", "/announcements/{announcement_id}"): CAN_TEACH,
     ("POST", "/admin/import/preview"): PRINCIPAL,

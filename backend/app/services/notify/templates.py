@@ -1,9 +1,12 @@
-"""Plain-text email templates. Each renders (subject, body) from the params stored in the outbox."""
+"""The words of every email. Each template renders (subject, plain text) from the params stored in the outbox;
+`layout.py` makes the designed version from the same words."""
 
 from collections.abc import Callable
 from typing import Any
 
 from app.core.config import get_settings
+from app.services.notify.layout import render_html
+from app.services.notify.rich_text import to_plain
 
 SIGNATURE = "\n\n— Al Hidayah Academy Sunday School"
 
@@ -156,10 +159,11 @@ def _weekly_newsletter(p: dict[str, Any]) -> tuple[str, str]:
 
 
 def _announcement(p: dict[str, Any]) -> tuple[str, str]:
+    body = to_plain(p["body"])
     if "class_name" not in p:
-        return (f"{p['title']} (Al Hidayah Academy)", p["body"] + SIGNATURE)
+        return (f"{p['title']} (Al Hidayah Academy)", body + SIGNATURE)
     note = f"\n\nSent by {p['sender']} to the families of {p['class_name']}. To answer, send a message in the app."
-    return (f"{p['title']} ({p['class_name']}, Al Hidayah Academy)", p["body"] + note + SIGNATURE)
+    return (f"{p['title']} ({p['class_name']}, Al Hidayah Academy)", body + note + SIGNATURE)
 
 
 def _removal_decided(p: dict[str, Any]) -> tuple[str, str]:
@@ -273,3 +277,9 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
 
 def render(template: str, params: dict[str, Any]) -> tuple[str, str]:
     return TEMPLATES[template](params)
+
+
+def render_email(template: str, params: dict[str, Any]) -> tuple[str, str, str]:
+    """Subject, plain text and HTML."""
+    subject, body = render(template, params)
+    return subject, body, render_html(template, params, subject, body.removesuffix(SIGNATURE))

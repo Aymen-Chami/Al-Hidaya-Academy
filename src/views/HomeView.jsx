@@ -2,6 +2,7 @@
 // the page where it's dealt with.
 import { useCallback, useState } from "react";
 import { BookOpen, CalendarCheck, ChevronRight, CircleCheck, ClipboardCheck, Clock, CreditCard, HeartPulse, House, Megaphone, MessageCircle, Newspaper, UserPlus, Users } from "lucide-react";
+import { plainText } from "../lib/richText";
 import { absencesApi, announcementsApi, attendanceApi, calendarApi, childrenAdminApi, eventsApi, familyApi, homeworkApi, messagesApi, safetyApi, tuitionApi } from "../api/endpoints";
 import { isAdmin, isPrincipal, isTeacher, useAuth } from "../auth/context";
 import ChildCards, { Celebration } from "../components/ChildCards";
@@ -83,7 +84,7 @@ function LatestAnnouncement({ navigate, hideEmpty }) {
       {latest ? (
         <>
           <p className="rows__title section-gap--sm">{latest.title}</p>
-          <p className="prewrap clamp">{latest.body}</p>
+          <p className="prewrap clamp">{plainText(latest.body)}</p>
           <p className="muted">{[latest.class_name, formatDate(latest.created_at)].filter(Boolean).join(" · ")}</p>
         </>
       ) : (

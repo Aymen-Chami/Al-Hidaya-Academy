@@ -228,6 +228,11 @@ without a refresh.
 
 ### Announcements
 
+- The message can have headings, bold, lists and links (`src/components/RichTextField.jsx`), with a preview while
+  writing. It's kept as text with simple marks, read the same way by `src/lib/richText.js` and
+  `services/notify/rich_text.py`; change both together. **Email me a test** sends it to the writer only.
+- Every email has the school's logo and a button into the app (`services/notify/layout.py`), and a plain version with
+  the same words for programs that don't show it. Text parents write is never formatted.
 - Management and the Principal post to families, staff, everyone, or the families of one class. Teachers post
   to the families of classes they teach. Each is shown in the app and emailed once.
 - The author, Management or the Principal can correct or remove one. That changes the app only; nothing is
@@ -792,7 +797,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | `PUT /school-info` | – | – | – | – | ✓ |
 | `GET /admin/insights` | – | – | – | ✓ (no tuition) | ✓ |
 | `GET /announcements` | – | ✓ | ✓ | ✓ | ✓ |
-| `POST/PUT/DELETE /announcements*`, `GET /announcements/audiences` | – | – | own classes, own posts | ✓ | ✓ |
+| `POST/PUT/DELETE /announcements*`, `GET /announcements/audiences`, `POST /announcements/test` | – | – | own classes, own posts | ✓ | ✓ |
 | `/admin/unlinked-students`, `/admin/students/{id}/link` | – | – | – | ✓ | ✓ |
 | `GET /calendar`, `GET /calendar.ics` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `/calendar/dates`, `/calendar/events*` | – | – | – | ✓ | ✓ |

@@ -120,6 +120,13 @@ async def post_announcement(body: AnnouncementIn, user: CanTeachUser) -> Created
         return CreatedOut(id=await announcements.post(tx, actor(user), **body.model_dump()))
 
 
+@router.post("/announcements/test", status_code=status.HTTP_204_NO_CONTENT)
+async def test_announcement(body: AnnouncementEditIn, user: CanTeachUser) -> None:
+    """Emails it to the person writing it, and nobody else, to see how it looks."""
+    async with engine_tx() as tx:
+        tx.email(user.email, "announcement", title=f"Test: {body.title}", body=body.body)
+
+
 @router.put("/announcements/{announcement_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def edit_announcement(announcement_id: int, body: AnnouncementEditIn, user: CanTeachUser) -> None:
     """Corrects what the app shows. Nothing is emailed again."""

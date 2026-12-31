@@ -18,7 +18,7 @@ from app.db.session import get_db
 from app.models import email_codes_t, outbox_t, sessions_t
 from app.services.notify.backends import EmailBackend, get_backend
 from app.services.notify.outbox import register_wake_callback, unregister_wake_callback
-from app.services.notify.templates import SECRET_PARAMS, render
+from app.services.notify.templates import SECRET_PARAMS, render_email
 
 log = logging.getLogger(__name__)
 
@@ -69,8 +69,8 @@ class OutboxWorker:
 
         for row in rows:
             try:
-                subject, body = render(row.template, row.params)
-                await self.backend.send(row.to_email, subject, body)
+                subject, body, html = render_email(row.template, row.params)
+                await self.backend.send(row.to_email, subject, body, html)
             except Exception as exc:
                 attempts = row.attempts + 1
                 if attempts >= s.outbox_max_attempts:
