@@ -255,6 +255,19 @@ without a refresh.
 - When a file has both a list and attendance, the Principal picks which one to import. Attendance is only
   needed to bring back a year that was cleared.
 
+### Finding and correcting people
+
+- **People** finds an account by the parent's or teacher's name, the email, or a child's name, and shows each family's
+  children with their classes and teachers. The Principal can edit names, phone and email there.
+- A new email starts working once the link sent to it is used (`email_changes`, 7 days). Then the person is logged out
+  everywhere and the old address is told. Someone who hasn't signed up yet is invited at the new address instead.
+- **Attendance** and **Progress** find a student by name and open them in one of their classes.
+- On the attendance page, arrows move from one Sunday to the next, and **Clear all marks** empties a day after asking.
+- **Give feedback** (Messages, and the chat) is a message to the Principal whose subject starts with "Feedback: ". The
+  Principal has a tab for them.
+- The question box is in the corner of every page for anyone logged in (`src/components/ChatCorner.jsx`).
+- When staff correct a teacher's newsletter, the teacher stays its author. Corrections after Wednesday aren't emailed.
+
 ### Tuition
 
 - The Principal sets the monthly and quarterly fee, sibling discount, due day and billed months, and
@@ -525,6 +538,7 @@ with a named CHECK constraint (easier to migrate than native Postgres enums).
 | `enrollments` | `id, student_id, class_id, period, status, source, created_by, decided_by, decided_at, rejection_reason, created_at, updated_at` |
 | `waitlist_entries` | `id, student_id, class_id, priority, created_by, created_at` |
 | `sessions` | `id, user_id, token_hash, created_at, expires_at, last_used_at, user_agent` |
+| `email_changes` | `user_id, new_email, token_hash, expires_at` |
 | `email_codes` | `id, email, purpose, code_mac, expires_at, attempts, verified_at, completion_token_hash, completion_expires_at, consumed_at, created_at` |
 | `outbox_emails` | `id, to_email, template, params, attempts, next_attempt_at, sent_at, last_error, created_at` |
 | `audit_events` | `id, actor_id, action, entity_type, entity_id, details, created_at` |
@@ -737,13 +751,13 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | My children | `GET/POST /me/students` · `PATCH/DELETE /me/students/{id}` |
 | Family | `GET /me/overview` · `POST /enrollments` · `DELETE /enrollments/{id}` · `POST /waitlist` · `PATCH/DELETE /waitlist/{id}` |
 | Teacher | `GET /teacher/classes` · `POST/DELETE /teacher/classes/{id}/claim` |
-| Attendance | `GET /attendance/classes` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /attendance/report.pdf?start=&end=&quarter=&class_id=` · `GET /me/attendance` |
+| Attendance | `GET /attendance/classes` · `GET /attendance/students` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /attendance/report.pdf?start=&end=&quarter=&class_id=` · `GET /me/attendance` |
 | Tuition | `/tuition/settings`, `/tuition/families`, `/tuition/report(.pdf)`, `/tuition/charges/{id}`, `/tuition/payments/{id}` · `GET /me/payments` |
 | Progress | `/progress/classes/{id}`, `/progress/skills/{id}`, `/progress/entries/{kind}/{id}` · `GET /students/{id}/report(.pdf)` |
 | Communication | `/messages`, `/newsletters`, `/assistant` · `GET /me/newsletters` · `GET /me/alerts` |
 | School year | `GET /admin/enrollment.pdf` · `GET /admin/students.xlsx` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` · `/xlsx` |
 | Admin classes | `GET/POST /admin/classes` · `GET/PATCH/DELETE /admin/classes/{id}` · `POST /admin/classes/{id}/move` · `PUT/DELETE /admin/classes/{id}/teacher` · `POST /admin/classes/{id}/enrollments` · `DELETE /admin/enrollments/{id}` · `DELETE /admin/waitlist/{id}` |
-| Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
+| Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `PUT /admin/users/{id}/email` (then `POST /auth/confirm-email`) · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
 117 paths in total. `GET /me/overview` is the family dashboard in one request: children, their

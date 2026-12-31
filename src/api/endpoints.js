@@ -16,6 +16,7 @@ export const authApi = {
   resetRequestCode: (email) => post("/auth/password-reset/request-code", { email }),
   resetVerifyCode: (email, code) => post("/auth/password-reset/verify-code", { email, code }),
   resetComplete: (completion_token, new_password) => post("/auth/password-reset/complete", { completion_token, new_password }),
+  confirmEmail: (token) => post("/auth/confirm-email", { token }),
   changePassword: (current_password, new_password) => post("/auth/me/password", { current_password, new_password }),
 };
 
@@ -49,6 +50,8 @@ export const teacherApi = {
 
 // Teachers get the classes they teach; Management and the Principal get every class.
 export const attendanceApi = {
+  // Everyone in the classes this person can open: { student_id, first_name, last_name, class_ids }.
+  students: () => request("/attendance/students"),
   classes: (day) => request("/attendance/classes", { query: { day } }),
   sheet: (classId) => request(`/attendance/classes/${classId}`),
   // marks: [{ student_id, status }], status null = clear the mark. day: "YYYY-MM-DD".
@@ -87,6 +90,8 @@ export const adminApi = {
   users: (query) => request("/admin/users", { query }),
   createUser: (fields) => post("/admin/users", fields),
   updateUser: (id, fields) => patch(`/admin/users/${id}`, fields),
+  // The new address gets a link to confirm. Sending the current one cancels a change that is waiting.
+  changeEmail: (id, email) => put(`/admin/users/${id}/email`, { email }),
 
   enrollments: (query) => request("/admin/enrollments", { query }),
   approve: (id) => post(`/admin/enrollments/${id}/approve`),

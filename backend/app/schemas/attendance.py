@@ -16,6 +16,13 @@ class AttendanceClassOut(Schema):
     marked_count: int  # students with a mark on the requested day
 
 
+class FoundStudentOut(Schema):
+    student_id: int
+    first_name: str
+    last_name: str
+    class_ids: list[int]
+
+
 class AttendanceStudentOut(Schema):
     student_id: int
     first_name: str

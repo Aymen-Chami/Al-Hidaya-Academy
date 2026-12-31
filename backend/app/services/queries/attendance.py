@@ -3,6 +3,7 @@
 from datetime import date
 
 from sqlalchemy import and_, func, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import attendance_t, classes_t, enrollments_t, students_t, users_t
@@ -59,6 +60,23 @@ async def attendance_classes(session: AsyncSession, *, teacher_id: int | None, d
         }
         for r in await session.execute(stmt)
     ]
+
+
+async def attendance_students(session: AsyncSession, *, teacher_id: int | None) -> list[dict]:
+    """Everyone with a seat in those classes, by name, and which classes they are in."""
+    s, c = students_t.c, classes_t.c
+    stmt = (
+        select(s.id.label("student_id"), s.first_name, s.last_name)
+        .add_columns(func.array_agg(aggregate_order_by(c.id, c.period, c.id)).label("class_ids"))
+        .join(enrollments_t, enrollments_t.c.student_id == s.id)
+        .join(classes_t, c.id == enrollments_t.c.class_id)
+        .where(enrollments_t.c.status.in_(ACTIVE_STATUSES))
+        .group_by(s.id)
+        .order_by(func.lower(s.last_name), func.lower(s.first_name), s.id)
+    )
+    if teacher_id is not None:
+        stmt = stmt.where(c.teacher_id == teacher_id)
+    return [dict(r) for r in (await session.execute(stmt)).mappings()]
 
 
 async def attendance_sheet(session: AsyncSession, class_id: int, *, teacher_id: int | None) -> dict | None:

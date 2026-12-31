@@ -1909,17 +1909,6 @@ form.form-row {
     padding: 0 4px;
     font-size: 10px;
   }
-  .nav__help {
-    width: 44px;
-    padding: 0;
-  }
-  .nav__help .nav__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-  }
 }
 
 /* The menu already says where you are. */
@@ -3779,4 +3768,152 @@ button.glance__card:hover,
 .fee-example {
   max-width: 28rem;
   margin-block: 0.5rem 1rem;
+}
+
+/* Attendance date with arrows, students found by name, and the one that was looked for. */
+.sunday-field {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+.sunday-field__step {
+  width: 44px;
+  height: 44px;
+}
+.sunday-field__step:disabled {
+  opacity: 0.35;
+}
+.student-matches {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.student-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: 16px;
+  background: var(--color-card);
+}
+.student-match__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.student-match__classes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+[aria-label="Students found"] {
+  margin-bottom: var(--space-6);
+}
+.attendance-row.is-found {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 2px var(--color-gold-line);
+}
+
+/* People: children with their classes, and the form to correct details. */
+.person-children {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The chat in the corner. */
+.app--signed-in .app-main {
+  padding-bottom: 76px;
+}
+.chat-button {
+  position: fixed;
+  z-index: var(--z-popover);
+  right: var(--space-5);
+  bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--color-accent-strong);
+  color: #fff;
+  box-shadow: 0 6px 20px rgb(20 28 60 / 0.28);
+  cursor: pointer;
+}
+.chat-button:focus-visible {
+  outline: 3px solid var(--color-gold-line);
+  outline-offset: 2px;
+}
+.chat {
+  position: fixed;
+  z-index: var(--z-popover);
+  right: var(--space-5);
+  bottom: calc(var(--space-5) + 66px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 2rem));
+  max-height: min(560px, calc(100dvh - 130px));
+  overflow: hidden;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 20px;
+  background: var(--color-card);
+  box-shadow: 0 16px 48px rgb(20 28 60 / 0.25);
+}
+.chat__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-line-strong);
+}
+.chat__head h2 {
+  font-size: 1rem;
+}
+.chat__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+.chat .bubble {
+  max-width: 92%;
+}
+.chat .bubble .btn--sm {
+  height: auto;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.chat__foot {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-line-strong);
+}
+@media (max-width: 800px) {
+  .chat-button {
+    right: var(--space-4);
+    bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .chat {
+    right: var(--space-4);
+    bottom: calc(142px + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 160px);
+  }
+}
+@media print {
+  .chat,
+  .chat-button {
+    display: none;
+  }
 }

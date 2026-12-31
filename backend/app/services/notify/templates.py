@@ -47,6 +47,26 @@ def _account_invite(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _email_change(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        "Confirm your new email for Al Hidayah Academy",
+        f"Assalamu alaikum {p['first_name']},\n\nThe Principal entered this address as your new email for the "
+        "school's app. To start using it, open this link and press Confirm:\n"
+        f"{get_settings().app_base_url}/#/confirm-email?token={p.get('code', '')}\n\n"
+        f"The link works for {p['days']} days. Until then, keep logging in with your old email. Your password stays "
+        "the same. If you didn't expect this, you can ignore it and nothing changes." + SIGNATURE,
+    )
+
+
+def _email_changed(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        "Your email for Al Hidayah Academy was changed",
+        f"Assalamu alaikum {p['first_name']},\n\nYou now log in to the school's app with your new email address, and "
+        "the school writes to you there. This address isn't used any more. If you didn't ask for this, please "
+        "contact the school right away." + SIGNATURE,
+    )
+
+
 def _enrollment_approved(p: dict[str, Any]) -> tuple[str, str]:
     return (
         f"Approved: {p['student_name']} — {p['class_name']}",
@@ -229,6 +249,8 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "reset_code": _reset_code,
     "account_exists": _account_exists,
     "account_invite": _account_invite,
+    "email_change": _email_change,
+    "email_changed": _email_changed,
     "enrollment_approved": _enrollment_approved,
     "enrollment_rejected": _enrollment_rejected,
     "waitlist_promoted": _waitlist_promoted,

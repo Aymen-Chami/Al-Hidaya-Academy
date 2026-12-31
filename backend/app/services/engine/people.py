@@ -1,16 +1,19 @@
 """Children (students) and accounts (users). Changes that free seats go through promotion."""
 
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
-from app.core.errors import DomainError, not_found
+from app.core.errors import DomainError, bad_request, not_found
+from app.core.security import hash_token, new_token
 from app.models import (
     attendance_t,
     classes_t,
     comments_t,
+    email_changes_t,
     enrollments_t,
     redemptions_t,
     safety_t,
@@ -275,6 +278,68 @@ async def update_user(tx: EngineTx, actor: Actor, user_id: int, changes: dict[st
         values["updated_at"] = clock.utcnow()
         await tx.session.execute(update(users_t).where(users_t.c.id == user_id).values(**values))
     tx.audit(actor, "user.updated", "user", user_id, changes={k: v for k, v in values.items() if k != "updated_at"})
+
+
+EMAIL_CHANGE_DAYS = 7
+
+
+async def _require_free_email(tx: EngineTx, email: str) -> None:
+    if (await tx.session.execute(select(users_t.c.id).where(users_t.c.email == email))).first():
+        raise DomainError("EMAIL_TAKEN", "Another account already uses this email.")
+
+
+async def change_email(tx: EngineTx, actor: Actor, user_id: int, email: str) -> None:
+    """Asks the new address to confirm; until then the old one keeps working. The current address again
+    cancels a change that's waiting. Someone who hasn't signed up yet is simply invited at the new address,
+    because signing up confirms it."""
+    user = (await tx.session.execute(select(users_t).where(users_t.c.id == user_id))).first()
+    if user is None:
+        raise not_found("User")
+    c = email_changes_t
+    waiting = (await tx.session.execute(delete(c).where(c.c.user_id == user_id).returning(c.c.new_email))).first()
+    if email == user.email:
+        if waiting:
+            tx.audit(actor, "user.email_change_cancelled", "user", user_id)
+        return
+    await _require_free_email(tx, email)
+    if user.password_hash is None:
+        values = {"email": email, "updated_at": clock.utcnow()}
+        await tx.session.execute(update(users_t).where(users_t.c.id == user_id).values(**values))
+        if user.is_active:
+            tx.email(email, "account_invite", first_name=user.first_name, role=user.role.value)
+        tx.audit(actor, "user.email_changed", "user", user_id, before=user.email, after=email)
+        return
+    token = new_token()
+    expires = clock.utcnow() + timedelta(days=EMAIL_CHANGE_DAYS)
+    values = {"user_id": user_id, "new_email": email, "token_hash": hash_token(token), "expires_at": expires}
+    await tx.session.execute(insert(c).values(**values))
+    tx.email(email, "email_change", first_name=user.first_name, code=token, days=EMAIL_CHANGE_DAYS)
+    tx.audit(actor, "user.email_change_requested", "user", user_id, before=user.email, after=email)
+
+
+async def confirm_email(tx: EngineTx, token: str) -> str:
+    """The link sent to the new address was used: from now on it's the one to log in with. Signs the person
+    out everywhere and tells the old address."""
+    c = email_changes_t
+    found = (
+        await tx.session.execute(
+            delete(c).where(c.c.token_hash == hash_token(token), c.c.expires_at > clock.utcnow()).returning(c)
+        )
+    ).first()
+    if found is None:
+        raise bad_request(
+            "INVALID_TOKEN", "This link has expired or was already used. Ask the Principal for a new one."
+        )
+    await _require_free_email(tx, found.new_email)
+    user = (await tx.session.execute(select(users_t).where(users_t.c.id == found.user_id))).one()
+    now = clock.utcnow()
+    values = {"email": found.new_email, "email_verified_at": now, "updated_at": now}
+    await tx.session.execute(update(users_t).where(users_t.c.id == user.id).values(**values))
+    await tx.session.execute(delete(sessions_t).where(sessions_t.c.user_id == user.id))
+    tx.email(user.email, "email_changed", first_name=user.first_name)
+    actor = Actor(id=user.id, role=user.role)
+    tx.audit(actor, "user.email_changed", "user", user.id, before=user.email, after=found.new_email)
+    return found.new_email
 
 
 async def revoke_sessions(tx: EngineTx, actor: Actor, user_id: int) -> None:

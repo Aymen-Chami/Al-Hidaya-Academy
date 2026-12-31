@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core import clock
 from app.core.errors import DomainError
 from app.models import classes_t, enrollments_t, newsletters_t, students_t, users_t
-from app.models.enums import ACTIVE_STATUSES
+from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES
 from app.models.user import teacher_label
 from app.services.engine.progress import require_teaching
 from app.services.engine.tx import Actor, EngineTx, first_time
@@ -29,8 +29,12 @@ async def save_newsletter(
     if last_sunday(sunday) != sunday or sunday > clock.school_today() + timedelta(days=7):
         raise DomainError("INVALID_WEEK", "Choose a Sunday, no later than the coming one.", status_code=422)
     now = clock.utcnow()
-    values = {"covered": covered, "homework": homework, "author_id": actor.id, "updated_at": now}
-    stmt = pg_insert(newsletters_t).values(class_id=class_id, sunday=sunday, created_at=now, **values)
+    values = {"covered": covered, "homework": homework, "updated_at": now}
+    stmt = pg_insert(newsletters_t).values(
+        class_id=class_id, sunday=sunday, author_id=actor.id, created_at=now, **values
+    )
+    if actor.role not in ADMIN_ROLES:  # staff correcting a teacher's newsletter doesn't make it theirs
+        values["author_id"] = actor.id
     await tx.session.execute(stmt.on_conflict_do_update(index_elements=["class_id", "sunday"], set_=values))
     tx.audit(actor, "newsletter.saved", "class", class_id, sunday=sunday.isoformat())
 

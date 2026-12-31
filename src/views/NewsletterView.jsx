@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import { CalendarX, Newspaper } from "lucide-react";
 import { newsletterApi } from "../api/endpoints";
+import { isAdmin, useAuth } from "../auth/context";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { useDayOff } from "../lib/daysOff";
@@ -14,6 +15,7 @@ function recentSundays() {
 }
 
 export default function NewsletterView({ notify, onChanged }) {
+  const { user } = useAuth();
   const [sundays] = useState(recentSundays);
   const [sunday, setSunday] = useState(sundays[0]);
   const fetcher = useCallback(() => newsletterApi.classes(sunday), [sunday]);
@@ -22,7 +24,7 @@ export default function NewsletterView({ notify, onChanged }) {
   const missing = (classes.data ?? []).filter((c) => c.missing).length;
   return (
     <div className="page">
-      <PageHeader eyebrow="Newsletter" icon={Newspaper} title="Weekly newsletter" description="Write one entry for each period you teach. On Wednesday morning, each family gets one email with only the periods their own children attend. Teachers who haven't written theirs are reminded on Tuesday." />
+      <PageHeader eyebrow="Newsletter" icon={Newspaper} title="Weekly newsletter" description={isAdmin(user) ? "What each class covered. You can correct any of them, and the teacher's name stays on it. On Wednesday morning, each family gets one email with only the periods their own children attend. Later changes show in the app, but aren't emailed. Teachers who haven't written theirs are reminded on Tuesday." : "Write one entry for each period you teach. On Wednesday morning, each family gets one email with only the periods their own children attend. Later changes show in the app, but aren't emailed. Teachers who haven't written theirs are reminded on Tuesday."} />
       <Field label="Week of" className="page-tabs page-tabs--field">
         <select className="input" value={sunday} onChange={(e) => setSunday(e.target.value)}>
           {sundays.map((s) => (

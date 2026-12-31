@@ -1,10 +1,12 @@
 """Staff views (Management + Principal): every class incl. drafts, rosters, waitlists, people."""
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import audit_t, classes_t, enrollments_t, students_t, users_t
+from app.core import clock
+from app.models import audit_t, classes_t, email_changes_t, enrollments_t, family_parents_t, students_t, users_t
 from app.models.enums import ACTIVE_STATUSES, EnrollmentStatus, Period, Role
+from app.models.user import teacher_label
 from app.services.queries.common import ranked_waitlist, seat_counts, seat_fields, teacher_ref, waitlist_counts
 
 
@@ -285,14 +287,30 @@ async def list_users(
         stmt = stmt.where(users_t.c.role == role)
     if q:
         like = f"%{q.strip()}%"
+        s, p = students_t.c, family_parents_t.c
+        child = select(s.family_id).where((s.first_name + " " + s.last_name).ilike(like), s.family_id.is_not(None))
+        parent = select(p.family_id).where(or_(p.father.ilike(like), p.mother.ilike(like)))
         stmt = stmt.where(
-            or_((users_t.c.first_name + " " + users_t.c.last_name).ilike(like), users_t.c.email.ilike(like))
+            or_(
+                (users_t.c.first_name + " " + users_t.c.last_name).ilike(like),
+                users_t.c.email.ilike(like),
+                users_t.c.id.in_(child),
+                users_t.c.id.in_(parent),
+            )
         )
     if user_id is not None:
         stmt = stmt.where(users_t.c.id == user_id)
     rows = (await session.execute(stmt)).mappings().all()
+    ids = [r["id"] for r in rows]
+    children, teaches = await _children_and_classes(session, ids)
+    c = email_changes_t.c
+    waiting = select(c.user_id, c.new_email).where(c.user_id.in_(ids), c.expires_at > clock.utcnow())
+    pending = dict((await session.execute(waiting)).tuples().all())
     return [
         {
+            "pending_email": pending.get(r["id"]),
+            "children": children.get(r["id"], []),
+            "teaches": teaches.get(r["id"], []),
             "id": r["id"],
             "email": r["email"],
             "first_name": r["first_name"],
@@ -306,6 +324,34 @@ async def list_users(
         }
         for r in rows
     ]
+
+
+async def _children_and_classes(session: AsyncSession, user_ids: list[int]) -> tuple[dict, dict]:
+    """For these accounts: their children with the classes each has a seat in, and the classes they teach."""
+    teacher = users_t.alias("teacher")
+    s, c, t = students_t.c, classes_t.c, teacher.c
+    seat = and_(enrollments_t.c.student_id == s.id, enrollments_t.c.status.in_(ACTIVE_STATUSES))
+    stmt = (
+        select(s.family_id, s.id, s.first_name, s.last_name, c.name, c.period, c.teacher_id)
+        .add_columns(t.first_name.label("t_first"), t.last_name.label("t_last"), t.display_name.label("t_display"))
+        .outerjoin(enrollments_t, seat)
+        .outerjoin(classes_t, c.id == enrollments_t.c.class_id)
+        .outerjoin(teacher, t.id == c.teacher_id)
+        .where(s.family_id.in_(user_ids))
+        .order_by(s.id, c.period)
+    )
+    children: dict[int, dict[int, dict]] = {}
+    for r in await session.execute(stmt):
+        names = {"id": r.id, "first_name": r.first_name, "last_name": r.last_name}
+        child = children.setdefault(r.family_id, {}).setdefault(r.id, {**names, "classes": []})
+        if r.name:
+            label = teacher_label(r.t_first, r.t_last, r.t_display) if r.teacher_id else None
+            child["classes"].append({"name": r.name, "period": r.period, "teacher": label})
+    teaches: dict[int, list[dict]] = {}
+    stmt = select(c.teacher_id, c.name, c.period).where(c.teacher_id.in_(user_ids)).order_by(c.period, c.id)
+    for r in await session.execute(stmt):
+        teaches.setdefault(r.teacher_id, []).append({"name": r.name, "period": r.period, "teacher": None})
+    return {k: list(v.values()) for k, v in children.items()}, teaches
 
 
 async def list_audit(session: AsyncSession, *, limit: int, before_id: int | None) -> list[dict]:

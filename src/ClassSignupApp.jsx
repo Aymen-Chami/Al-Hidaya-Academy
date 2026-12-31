@@ -33,6 +33,7 @@ import crestLogo from "./assets/crest.png";
 import { adminApi, alertsApi } from "./api/endpoints";
 import { AuthProvider } from "./auth/AuthProvider";
 import { ADMIN_ROLES, ROLE_LABELS, isAdmin, isPrincipal, isTeacher, useAuth } from "./auth/context";
+import ChatCorner from "./components/ChatCorner";
 import { EmptyState, LoadingState, Toast } from "./components/ui";
 import { cx } from "./lib/cx";
 import { useHashRoute, useResource } from "./lib/hooks";
@@ -44,6 +45,7 @@ import AskView from "./views/AskView";
 import AttendanceView from "./views/AttendanceView";
 import AuthView from "./views/AuthView";
 import CalendarView from "./views/CalendarView";
+import ConfirmEmailView from "./views/ConfirmEmailView";
 import ChildrenView from "./views/ChildrenView";
 import EventsView from "./views/EventsView";
 import FamilyNewsletterView from "./views/FamilyNewsletterView";
@@ -99,6 +101,7 @@ const ROUTES = {
   "my-payments": { view: MyPaymentsView, auth: true },
   "my-newsletter": { view: FamilyNewsletterView, auth: true },
   ask: { view: AskView, auth: true },
+  "confirm-email": { view: ConfirmEmailView },
 };
 
 const fetchPending = () => adminApi.enrollments({ status: "pending" });
@@ -174,7 +177,7 @@ function AppShell() {
     );
   } else {
     const View = config.view;
-    content = <View key={route} notify={notify} navigate={navigate} params={params} onChanged={onChanged} alerts={badges} />;
+    content = <View key={route + (params.get("new") ?? "")} notify={notify} navigate={navigate} params={params} onChanged={onChanged} alerts={badges} />;
   }
 
   return (
@@ -187,6 +190,7 @@ function AppShell() {
         }} />
         <main className="app-main">{content}</main>
       </div>
+      {user && route !== "ask" && <ChatCorner key={user.id} user={user} notify={notify} navigate={navigate} />}
       <div className="toast-region">
         {toast && (
           <Toast tone={toast.type} onClose={toast.type === "error" ? () => setToast(null) : undefined}>
@@ -303,12 +307,6 @@ function Header({ user, route, navigate, badges, onLogout }) {
         </button>
         {user ? (
           <div className="nav__account">
-            {user.role === "family" && (
-              <button type="button" className="btn btn--ghost nav__help" onClick={() => navigate("ask")} aria-current={route === "ask" ? "page" : undefined}>
-                <CircleHelp size={18} aria-hidden="true" />
-                <span className="nav__label">Ask a question</span>
-              </button>
-            )}
             <AccountMenu user={user} badges={badges} navigate={navigate} onLogout={onLogout} />
           </div>
         ) : (

@@ -1,5 +1,5 @@
 from app.models.attendance import AttendanceRecord, YearArchive
-from app.models.auth import EmailCode, UserSession
+from app.models.auth import EmailChange, EmailCode, UserSession
 from app.models.communication import (
     Announcement,
     AssistantQuestion,
@@ -49,6 +49,7 @@ enrollments_t = Enrollment.__table__
 waitlist_t = WaitlistEntry.__table__
 sessions_t = UserSession.__table__
 email_codes_t = EmailCode.__table__
+email_changes_t = EmailChange.__table__
 outbox_t = OutboxEmail.__table__
 audit_t = AuditEvent.__table__
 attendance_t = AttendanceRecord.__table__
@@ -95,6 +96,7 @@ __all__ = [
     "AttendanceRecord",
     "AuditEvent",
     "ClassSkill",
+    "EmailChange",
     "EmailCode",
     "Enrollment",
     "EnrollmentChange",
@@ -142,6 +144,7 @@ __all__ = [
     "charges_t",
     "classes_t",
     "comments_t",
+    "email_changes_t",
     "email_codes_t",
     "enrollment_changes_t",
     "enrollments_t",

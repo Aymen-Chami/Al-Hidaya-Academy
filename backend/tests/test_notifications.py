@@ -70,6 +70,7 @@ async def test_worker_retries_with_backoff_then_gives_up(mail, frozen_clock):
 
 def test_every_template_renders():
     samples = {
+        "days": 7,
         "code": "123456",
         "ttl_minutes": 15,
         "first_name": "Aisha",

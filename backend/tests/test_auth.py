@@ -215,3 +215,52 @@ async def test_validation_errors_never_echo_passwords(client):
     r = await client.post("/api/v1/auth/login", json={"email": "not-an-email", "password": "SuperSecret!"})
     assert r.status_code == 422
     assert "SuperSecret" not in r.text
+
+
+async def change_email(app, principal, user, email):
+    async with await f.login(app, principal) as c:
+        return await c.put(f"/api/v1/admin/users/{user.id}/email", json={"email": email})
+
+
+async def test_a_new_email_works_only_after_its_owner_confirms(app, client):
+    principal = await f.create_user(Role.PRINCIPAL)
+    parent = await f.create_user(email="old@example.com")
+    other = await f.create_user(email="taken@example.com")
+    assert (await change_email(app, principal, parent, other.email)).json()["error"]["code"] == "EMAIL_TAKEN"
+    r = await change_email(app, principal, parent, "New@Example.com")
+    assert (r.json()["email"], r.json()["pending_email"]) == ("old@example.com", "new@example.com")
+    [mail] = await f.outbox("email_change")
+    assert mail["to_email"] == "new@example.com"
+    signed_in = await f.login(app, parent)
+    link = {"token": mail["params"]["code"]}
+    assert (await client.post("/api/v1/auth/confirm-email", json={"token": "x" * 20})).status_code == 400
+    assert (await client.post("/api/v1/auth/confirm-email", json=link)).json() == {"email": "new@example.com"}
+    assert (await client.post("/api/v1/auth/confirm-email", json=link)).status_code == 400
+    assert (await signed_in.get("/api/v1/auth/me")).status_code == 401
+    assert [m["to_email"] for m in await f.outbox("email_changed")] == ["old@example.com"]
+    async with await f.login(app, principal) as c:
+        [found] = (await c.get("/api/v1/admin/users", params={"q": "new@example.com"})).json()
+    assert found["id"] == parent.id and found["pending_email"] is None
+
+
+async def test_an_email_change_can_be_cancelled_and_expires(app, client, frozen_clock):
+    principal = await f.create_user(Role.PRINCIPAL)
+    parent = await f.create_user(email="old@example.com")
+    await change_email(app, principal, parent, "one@example.com")
+    assert (await change_email(app, principal, parent, "old@example.com")).json()["pending_email"] is None
+    await change_email(app, principal, parent, "two@example.com")
+    frozen_clock.advance(days=8)
+    for mail in await f.outbox("email_change"):
+        r = await client.post("/api/v1/auth/confirm-email", json={"token": mail["params"]["code"]})
+        assert r.status_code == 400
+
+
+async def test_someone_who_has_not_signed_up_is_invited_at_the_new_address(app, client):
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, principal) as c:
+        body = {"email": "typo@example.com", "first_name": "Aisha", "last_name": "Khan", "role": "teacher"}
+        uid = (await c.post("/api/v1/admin/users", json=body)).json()["id"]
+        r = await c.put(f"/api/v1/admin/users/{uid}/email", json={"email": "right@example.com"})
+    assert (r.json()["email"], r.json()["pending_email"]) == ("right@example.com", None)
+    assert (await f.outbox("account_invite"))[-1]["to_email"] == "right@example.com"
+    assert (await signup(client, "right@example.com"))["role"] == "teacher"

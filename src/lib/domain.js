@@ -33,6 +33,12 @@ export const fullName = (p) => (p ? `${p.first_name} ${p.last_name}` : "");
 // For lists in alphabetical order, so the order is easy to see.
 export const listName = (p) => `${p.last_name}, ${p.first_name}`;
 
+// The students whose name contains what was typed (at least two letters).
+export const matchStudents = (students, query) => {
+  const q = query.trim().toLowerCase();
+  return q.length < 2 ? [] : (students ?? []).filter((s) => fullName(s).toLowerCase().includes(q));
+};
+
 // "Aisha Khan" -> ["Aisha", "Khan"]; "Mary Ann Lee" -> ["Mary Ann", "Lee"].
 export function splitName(value) {
   const parts = value.trim().split(/\s+/).filter(Boolean);
@@ -55,6 +61,17 @@ export const toDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d
 export function lastSunday(now = new Date()) {
   return toDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()));
 }
+
+// Days as "2027-01-31", without time zones getting in the way.
+const parts = (day) => day.split("-").map(Number);
+export const addDays = (day, n) => {
+  const [y, m, d] = parts(day);
+  return toDay(new Date(y, m - 1, d + n));
+};
+export const dayOfWeek = (day) => {
+  const [y, m, d] = parts(day);
+  return new Date(y, m - 1, d).getDay(); // 0 = Sunday
+};
 
 // The school year runs September to August. Starting points only: the report's dates can be changed.
 const QUARTER_NAMES = ["First quarter", "Second quarter", "Third quarter", "Fourth quarter"];

@@ -138,6 +138,23 @@ class UserUpdateIn(Schema):
     is_active: bool | None = None
 
 
+class UserEmailIn(Schema):
+    email: Email
+
+
+class PersonClassOut(Schema):
+    name: str
+    period: Period
+    teacher: str | None
+
+
+class PersonChildOut(Schema):
+    id: int
+    first_name: str
+    last_name: str
+    classes: list[PersonClassOut]
+
+
 class UserOut(Schema):
     id: int
     email: str
@@ -149,6 +166,9 @@ class UserOut(Schema):
     is_active: bool
     activated: bool
     created_at: datetime
+    pending_email: str | None  # entered by the Principal, not confirmed yet
+    children: list[PersonChildOut]
+    teaches: list[PersonClassOut]
 
 
 class StudentRef(Schema):

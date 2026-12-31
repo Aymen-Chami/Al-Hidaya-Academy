@@ -3,10 +3,11 @@
 import { useCallback, useState } from "react";
 import { CalendarX, ChevronLeft, ChevronRight, Gift, Plus, Star, TrendingUp, Users, X } from "lucide-react";
 import { attendanceApi, progressApi } from "../api/endpoints";
+import StudentMatches from "../components/StudentMatches";
 import StudentReport, { LevelMeter } from "../components/StudentReport";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { LEVELS, STAR_REASONS, fullName, periodLabel, plural } from "../lib/domain";
+import { LEVELS, STAR_REASONS, fullName, matchStudents, periodLabel, plural } from "../lib/domain";
 
 const fetchClasses = () => attendanceApi.classes();
 
@@ -14,6 +15,8 @@ export default function ProgressView({ notify }) {
   const classes = useResource(fetchClasses, { interval: 0 });
   const [picked, setPicked] = useState(null);
   const [query, setQuery] = useState("");
+  const [student, setStudent] = useState(null); // found by name: opened right away
+  const students = useResource(attendanceApi.students, { interval: 0 });
 
   if (classes.loading) return <LoadingState label="Loading classes…" />;
   if (!classes.data) return <ErrorState error={classes.error} onRetry={classes.reload} />;
@@ -23,17 +26,18 @@ export default function ProgressView({ notify }) {
     return (
       <div className="page">
         {!only && (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPicked(null)}>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => (setPicked(null), setStudent(null))}>
             <ChevronLeft size={16} aria-hidden="true" />
             All classes
           </button>
         )}
         <PageHeader eyebrow={periodLabel(cls.period)} icon={TrendingUp} title={cls.name} description={`${cls.teacher?.label ?? "No teacher"} · Parents see everything you add about their own child.`} />
-        <ClassSheet key={cls.id} classId={cls.id} notify={notify} />
+        <ClassSheet key={cls.id} classId={cls.id} notify={notify} student={student} />
       </div>
     );
   }
   const q = query.trim().toLowerCase();
+  const people = matchStudents(students.data, query);
   const shown = classes.data.filter((c) => !q || `${c.name} ${c.teacher?.label ?? ""} ${periodLabel(c.period)}`.toLowerCase().includes(q));
   return (
     <div className="page">
@@ -45,9 +49,10 @@ export default function ProgressView({ notify }) {
       ) : (
         <>
           <div className="page-tabs page-tabs--field">
-            <SearchField id="progress-search" query={query} setQuery={setQuery} label="Find a class" placeholder="Class, teacher or period" />
+            <SearchField id="progress-search" query={query} setQuery={setQuery} label="Find a student or class" placeholder="Student, class or teacher" />
           </div>
-          {shown.length === 0 && <p className="muted">No classes match.</p>}
+          <StudentMatches found={people} classes={classes.data} onOpen={(c, s) => (setPicked(c.id), setStudent(s.student_id), window.scrollTo({ top: 0 }))} />
+          {shown.length === 0 && people.length === 0 && <p className="muted">Nothing matches.</p>}
           <ul className="attendance-classes">
             {shown.map((c) => (
               <li key={c.id}>
@@ -69,10 +74,10 @@ export default function ProgressView({ notify }) {
   );
 }
 
-function ClassSheet({ classId, notify }) {
+function ClassSheet({ classId, notify, student: found }) {
   const fetcher = useCallback(() => progressApi.classSheet(classId), [classId]);
   const sheet = useResource(fetcher, { interval: 30000 });
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(found);
 
   if (sheet.loading) return <LoadingState label="Loading the class…" />;
   if (!sheet.data) return <ErrorState error={sheet.error} onRetry={sheet.reload} />;

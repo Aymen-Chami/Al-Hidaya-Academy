@@ -199,3 +199,30 @@ async def test_assistant_has_a_daily_limit(app, monkeypatch, frozen_clock):
     assert results[2]["error"]["code"] == "TOO_MANY_QUESTIONS"
     frozen_clock.now += timedelta(days=1, minutes=1)
     assert "answer" in await ask(app, "hours?", fam)
+
+
+async def test_a_correction_by_the_principal_keeps_the_teachers_name(app):
+    teacher, cls, fam, _ = await taught_family()
+    principal = await f.create_user(Role.PRINCIPAL)
+    for who, text in ((teacher, "Surah Al-Fatihah"), (principal, "Surah Al-Fatiha")):
+        async with await f.login(app, who) as c:
+            assert (await c.put(f"{V1}/newsletters/{cls}/2026-09-06", json={"covered": text})).status_code == 204
+    async with await f.login(app, fam) as c:
+        [letter] = (await c.get(f"{V1}/me/newsletters")).json()
+    assert letter["covered"] == "Surah Al-Fatiha" and teacher.first_name in letter["teacher"]
+
+
+async def test_people_can_be_found_by_a_childs_name_with_classes_and_teachers(app):
+    teacher, cls, fam, kid = await taught_family()
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, principal) as c:
+        [child] = (await c.get(f"{V1}/admin/students", params={"family_id": fam.id})).json()
+        [person] = (await c.get(f"{V1}/admin/users", params={"q": child["first_name"].upper()})).json()
+        staff = (await c.get(f"{V1}/admin/users", params={"role": "teacher"})).json()
+        everyone = (await c.get(f"{V1}/attendance/students")).json()
+    assert person["id"] == fam.id and [k["id"] for k in person["children"]] == [kid]
+    assert teacher.first_name in person["children"][0]["classes"][0]["teacher"]
+    assert len(staff[0]["teaches"]) == 1
+    assert [(s["student_id"], s["class_ids"]) for s in everyone] == [(kid, [cls])]
+    async with await f.login(app, await f.create_user(Role.TEACHER)) as c:
+        assert (await c.get(f"{V1}/attendance/students")).json() == []
