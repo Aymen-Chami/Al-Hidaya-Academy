@@ -1,5 +1,5 @@
 """The payment list as an Excel file: written with the school's children filled in, and read back when
-it's uploaded. A row is one child; what they owe and pay belongs to the family."""
+it's uploaded. A row is one child; the bill can cover brothers and sisters too."""
 
 import io
 import re
@@ -24,7 +24,7 @@ COLUMNS = (
     ("Mother's email", "mother_email", 28),
     ("Plan", "plan", 12),
     ("For", "period", 34),
-    ("Family still owes", None, 17),
+    ("Still owed on the bill", None, 21),
     ("Paid", "paid", 8),
     ("Amount", "amount", 12),
     ("Method", "method", 12),
@@ -115,7 +115,7 @@ def render_payments_xlsx(rows: list[dict]) -> bytes:
             ws.add_data_validation(rule)
             rule.add(f"{letter}2:{letter}{last}")
         for n in range(2, last + 1):
-            if heading in ("Amount", "Family still owes"):
+            if heading in ("Amount", "Still owed on the bill"):
                 ws[f"{letter}{n}"].number_format = '"$"#,##0.00'
             elif heading == "Date paid":
                 ws[f"{letter}{n}"].number_format = "mm/dd/yyyy"

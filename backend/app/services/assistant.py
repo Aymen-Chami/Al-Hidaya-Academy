@@ -56,10 +56,12 @@ async def school_facts(session: AsyncSession) -> str:
         lines.append(f"- {c['name']} ({Period(c['period']).label}, {teacher}): {seats}.{about}")
     t = await tuition_settings(session)
     if t:
+        first_free = t["free_from_child"]
+        free = f", and children are free starting from child number {first_free}" if first_free else ""
         lines += [
             "Tuition:",
             f"- ${t['monthly_cents'] / 100:,.2f} a month or ${t['quarterly_cents'] / 100:,.2f} a quarter for the "
-            f"first child; {t['sibling_discount_percent']}% off for each brother or sister. "
+            f"first child; {t['sibling_discount_percent']}% off for each brother or sister{free}. "
             f"Due on day {t['due_day']} of the month.",
         ]
         if t["instructions"]:

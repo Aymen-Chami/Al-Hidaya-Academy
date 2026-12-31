@@ -258,21 +258,29 @@ without a refresh.
 ### Tuition
 
 - The Principal sets the monthly and quarterly fee, sibling discount, due day and billed months, and
-  chooses monthly or quarterly per family (monthly by default). Only the Principal sees Payments.
+  chooses monthly or quarterly per child (monthly by default). Only the Principal sees Payments.
+- The first child pays the full fee and each one after it the discounted fee, in the order they were added. **Free
+  from child number** (empty by default) makes that child and any after it free. Saving the fees first shows how many
+  bills would be made, changed or removed (`POST /tuition/settings/preview`).
+- A family with children on both plans gets a bill for each plan, naming its children. The discount still counts all
+  the children together. While every child has the same plan it's kept in `family_plans`, which new brothers and
+  sisters follow; `student_plans` is used only when they differ. A child that is free and alone on a plan has no bill.
 - Charges are created 14 days before they're due for families with an approved child, starting with the
   month the first child was approved. If that month's due day has passed, they get 7 days.
 - **Upload** (`services/payments_xlsx.py`, `engine/payment_import.py`): many payments at once from an Excel list with
   a row per child: student, both parents' names and emails, plan, month, paid or not, amount, method and date. The
   app makes the list with the approved children in it. Every row is shown first; nothing is saved until it's confirmed.
   - A child is found by name, and by a parent's email or name or the Student no. when several share a name.
-  - The plan is changed first, then payments go on the bill for that month or quarter. An empty amount means
+  - The child's plan is changed first, then payments go on the bill for that month or quarter. An empty amount means
     everything still owed. A payment that's already there isn't added twice.
   - A child without a parent account is connected to the account with a parent's email. If there's none, one is made
     for the parent to activate by signing up. Nothing is emailed then, but payment reminders go to it as usual.
   - Both parents' names are kept (`family_parents`), shown in Who paid, and can be searched.
 - Current charges follow fee and enrollment changes until someone pays toward them, says they paid, or edits them.
 - A new due day or first/last month applies to bills that aren't due yet.
-- A quarter finishes on the plan it began with once anything in it is paid, so nobody is billed twice.
+- A child finishes a quarter on the plan it began with once its bill is paid toward, so nobody is billed twice.
+  **Families** shows the day the new plan starts.
+- **Who paid** is in alphabetical order by last name, with bills a parent says they paid on top.
 - Payments (cash, Zelle, PayPal, card, check, other) are recorded by hand. The app never moves money.
 - A parent can say **I sent a payment**. It counts only once the Principal confirms it. Reminders for that charge
   pause for up to 7 days. **Not received** emails the parent, and reminders start again.
@@ -282,7 +290,7 @@ without a refresh.
   - A receipt is ready only once its bill is paid in full. The yearly one leaves out bills that aren't.
   - The school's address and contact come from **Front page**, or the defaults in that file when they're empty.
   - Parents can add their home address on their Payments page. Only their own receipts show it.
-- Monthly and quarterly families each have their own number of days for the first reminder (1 to 14). The page
+- Monthly and quarterly bills each have their own number of days for the first reminder (1 to 14). The page
   shows the next dates for both.
 - Unpaid charges are emailed some days before the due date, on it, and then every 2 days until the
   payment is recorded or the charge is waived (`REMIND_EVERY_DAYS` in `app/services/engine/tuition.py`).
@@ -522,7 +530,7 @@ with a named CHECK constraint (easier to migrate than native Postgres enums).
 | `audit_events` | `id, actor_id, action, entity_type, entity_id, details, created_at` |
 | `attendance_records` | `id, student_id, class_id, day, status, marked_by, updated_at` (one per child, class and day) |
 | `year_archives` | `id, filename, pdf, xlsx, student_count, enrollment_count, created_by, created_at` |
-| `tuition_settings`, `family_plans`, `tuition_charges`, `payments` | Tuition; amounts in whole cents (`app/models/tuition.py`) |
+| `tuition_settings`, `family_plans`, `student_plans`, `tuition_charges`, `payments` | Tuition; amounts in whole cents (`app/models/tuition.py`) |
 | `class_skills`, `skill_entries`, `teacher_comments`, `star_awards`, `point_redemptions` | Student progress (`app/models/progress.py`) |
 | `message_threads`, `thread_messages`, `thread_reads`, `newsletters`, `reminders_sent`, `school_answers`, `assistant_questions` | Communication (`app/models/communication.py`) |
 

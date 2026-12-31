@@ -88,8 +88,9 @@ function Charge({ charge: c, run, busy, reload }) {
       <div className="rows__main">
         <p className="rows__title">{c.label}</p>
         <p className="muted">
-          {plural(c.children, "child", "ren")} · due {formatDay(c.due_date)}
+          {c.child_names ?? plural(c.children, "child", "ren")} · due {formatDay(c.due_date)}
         </p>
+        {c.discount_cents > 0 && <p className="muted">Your family discount saved you {usd(c.discount_cents)}.</p>}
         {c.payments.map((p) => (
           <p key={p.id} className="payment-line">
             Paid {usd(p.amount_cents)} by {PAYMENT_METHODS[p.method]} on {formatDay(p.paid_on)}

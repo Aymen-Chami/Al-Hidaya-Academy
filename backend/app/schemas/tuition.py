@@ -13,6 +13,7 @@ class TuitionSettingsIn(Schema):
     monthly_cents: Cents
     quarterly_cents: Cents
     sibling_discount_percent: Annotated[int, Field(ge=0, le=100)]
+    free_from_child: Annotated[int, Field(ge=2, le=20)] | None = None  # None = nobody is free
     due_day: Annotated[int, Field(ge=1, le=28)]
     first_month: date
     last_month: date
@@ -37,13 +38,33 @@ class PlanIn(Schema):
     plan: TuitionPlan
 
 
+class SettingsEffectOut(Schema):
+    """What saving the fees would do to bills, counted without saving."""
+
+    added: int
+    changed: int
+    removed: int
+    before_cents: int  # all bills together
+    after_cents: int
+
+
+class BilledChildOut(Schema):
+    id: int
+    first_name: str
+    last_name: str
+    plan: TuitionPlan
+    # Set while a bill on the other plan still covers this child: the plan starts on this day.
+    plan_starts: date | None
+
+
 class BilledFamilyOut(Schema):
     id: int
     first_name: str
     last_name: str
     email: str
-    plan: TuitionPlan
-    children: int
+    father: str | None
+    mother: str | None
+    children: list[BilledChildOut]
 
 
 class BilledFamiliesOut(Schema):
@@ -92,7 +113,9 @@ class ChargeOut(Schema):
     label: str
     due_date: date
     children: int
+    child_names: str | None
     amount_cents: int
+    discount_cents: int  # what the family discount takes off
     paid_cents: int
     balance_cents: int
     status: Literal["paid", "partial", "due", "overdue", "waived"]
@@ -123,6 +146,7 @@ class TuitionReportOut(Schema):
     balance_cents: int
     by_method: dict[PaymentMethod, int]
     charges: list[ReportChargeOut]
+    reported_elsewhere: list[ReportChargeOut]  # parents say they paid these; billed for another period
 
 
 class ReceiptAddressIn(Schema):
@@ -145,7 +169,7 @@ class ImportedPaymentOut(Schema):
     method: PaymentMethod | None
     paid_on: date | None
     detail: str | None
-    plan: TuitionPlan | None  # the family changes to this plan
+    plan: TuitionPlan | None  # the child changes to this plan
     account: Literal["created", "linked"] | None
 
 

@@ -7,7 +7,7 @@ import DataTable from "../components/DataTable";
 import PaymentUpload from "../components/PaymentUpload";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, parseUsd, plural, schoolQuarters, schoolYear, toDay, usd } from "../lib/domain";
+import { CHARGE_STATUS, PAYMENT_METHODS, formatDay, fullName, listName, parseUsd, plural, schoolQuarters, schoolYear, toDay, usd } from "../lib/domain";
 
 const TABS = [
   { value: "report", label: "Who paid" },
@@ -34,6 +34,9 @@ export default function PaymentsView({ notify }) {
 
 // ---------------------------------------------------------------- who paid
 
+// Whether a family is what was typed: either parent's name, the email, or a child.
+const matches = (q, family, children) => !q || [fullName(family), listName(family), family.email, family.father, family.mother, children].some((text) => text?.toLowerCase().includes(q));
+
 const isSettled = (c) => c.status === "paid" || c.status === "waived";
 
 function Report({ notify, onSetUp }) {
@@ -47,9 +50,10 @@ function Report({ notify, onSetUp }) {
   const { run, busy } = useAction(notify);
   const r = report.data;
   const q = query.trim().toLowerCase();
-  const found = (r?.charges ?? []).filter((c) => !q || `${fullName(c.family)} ${c.family.email} ${c.family.father ?? ""} ${c.family.mother ?? ""}`.toLowerCase().includes(q));
+  const found = (r?.charges ?? []).filter((c) => matches(q, c.family, c.child_names));
+  const reported = found.filter((c) => c.notice);
   const unpaid = found.filter((c) => !isSettled(c));
-  const shown = show === "all" ? found : show === "unpaid" ? unpaid : found.filter(isSettled);
+  const shown = show === "all" ? found : show === "said" ? reported : show === "unpaid" ? unpaid : found.filter(isSettled);
 
   if (r && !r.configured) {
     return (
@@ -81,7 +85,7 @@ function Report({ notify, onSetUp }) {
         <Field label={by === "month" ? "Month" : "Any month in the quarter"}>
           <input className="input" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
         </Field>
-        <SearchField id="family-search" query={query} setQuery={setQuery} label="Find a family" placeholder="Name or email" />
+        <SearchField id="family-search" query={query} setQuery={setQuery} label="Find a family" placeholder="Parent, child or email" />
         <ActionButton className="btn btn--ghost" busy={busy === "pdf"} onClick={() => run("pdf", () => tuitionApi.reportPdf(by, day), { success: "The report was downloaded." })}>
           <Download size={16} aria-hidden="true" />
           PDF
@@ -91,12 +95,20 @@ function Report({ notify, onSetUp }) {
         <LoadingState label="Loading payments…" />
       ) : !r ? (
         <ErrorState error={report.error} onRetry={report.reload} />
-      ) : r.charges.length === 0 ? (
+      ) : r.charges.length === 0 && r.reported_elsewhere.length === 0 ? (
         <EmptyState icon={CreditCard} title={`Nothing billed for ${r.label}`}>
           Charges appear two weeks before they're due, for families with an approved child.
         </EmptyState>
       ) : (
         <>
+          {r.reported_elsewhere.length > 0 && (
+            <section className="section-gap" aria-labelledby="elsewhere-title">
+              <h2 id="elsewhere-title" className="attendance-group__title">
+                Parents say they paid, for other months
+              </h2>
+              <Charges label="Reported payments for other months" charges={r.reported_elsewhere} notify={notify} reload={report.reload} />
+            </section>
+          )}
           <div className="stat-row">
             {[
               ["Billed", r.billed_cents],
@@ -118,6 +130,7 @@ function Report({ notify, onSetUp }) {
               onChange={setShow}
               options={[
                 { value: "all", label: "Everyone", count: found.length },
+                { value: "said", label: "Say they paid", count: reported.length },
                 { value: "unpaid", label: "Not paid", count: unpaid.length },
                 { value: "paid", label: "Paid", count: found.length - unpaid.length },
               ]}
@@ -130,7 +143,7 @@ function Report({ notify, onSetUp }) {
   );
 }
 
-// One line per family. Recording a payment or changing the amount opens under the line.
+// One line per bill, by family name, with those a parent says they paid on top. Recording a payment or changing the amount opens under the line.
 function Charges({ label, charges, notify, reload }) {
   const [open, setOpen] = useState(null); // { id, what: "pay" | "amount" | a payment being removed }
   const { run, busy } = useAction(notify);
@@ -149,7 +162,7 @@ function Charges({ label, charges, notify, reload }) {
       value: (c) => `${c.family.last_name} ${c.family.first_name}`,
       render: (c) => (
         <>
-          <strong>{fullName(c.family)}</strong>
+          <strong>{listName(c.family)}</strong>
           <span className="table__sub">{[c.family.email, c.family.phone].filter(Boolean).join(" · ")}</span>
           {(c.family.father || c.family.mother) && <span className="table__sub">Parents: {[c.family.father, c.family.mother].filter(Boolean).join(" and ")}</span>}
         </>
@@ -161,7 +174,7 @@ function Charges({ label, charges, notify, reload }) {
       render: (c) => (
         <>
           {c.label}
-          <span className="table__sub">{plural(c.children, "child", "ren")}</span>
+          <span className="table__sub">{c.child_names ?? plural(c.children, "child", "ren")}</span>
         </>
       ),
     },
@@ -236,7 +249,7 @@ function Charges({ label, charges, notify, reload }) {
     );
   };
 
-  return <DataTable label={label} columns={columns} rows={charges} rowLabel={(c) => fullName(c.family)} initialSort="family" renderDetail={detail} />;
+  return <DataTable label={label} columns={columns} rows={charges} rowLabel={(c) => fullName(c.family)} initialSort="family" pinned={(c) => c.notice} renderDetail={detail} />;
 }
 
 // A parent says they sent this. Confirming records it as a payment.
@@ -317,17 +330,20 @@ function AmountForm({ charge, busy, onSubmit }) {
 // ---------------------------------------------------------------- families
 
 function Families({ notify }) {
+  const [query, setQuery] = useState("");
   const families = useResource(tuitionApi.families, { interval: 0 });
   const { run, busy } = useAction(notify);
   if (families.loading) return <LoadingState label="Loading families…" />;
   if (!families.data) return <ErrorState error={families.error} onRetry={families.reload} />;
   const { families: list, children_without_family: unlinked } = families.data;
+  const q = query.trim().toLowerCase();
+  const shown = list.filter((f) => matches(q, f, f.children.map(fullName).join(", ")));
   return (
     <section className="panel" aria-labelledby="plans-title">
       <h2 id="plans-title" className="panel__title">
-        How each family pays
+        How each child is paid for
       </h2>
-      <p className="panel__subtitle">Everyone starts on monthly. If a family has already paid part of a quarter, a change starts with the next quarter.</p>
+      <p className="panel__subtitle">Everyone starts on monthly. A family with children on both plans gets a bill for each. If a bill has already been paid toward, a change starts with the next quarter.</p>
       {unlinked > 0 && (
         <p className="notice">
           {plural(unlinked, "approved child", "ren")} {unlinked === 1 ? "has" : "have"} no family account, so tuition can't be tracked for them. Link them to an account on the Classes or People page.
@@ -339,36 +355,42 @@ function Families({ notify }) {
         </EmptyState>
       )}
       {list.length > 0 && (
-        <DataTable
-          label="How each family pays"
-          rows={list}
-          rowLabel={fullName}
-          initialSort="family"
-          columns={[
-            { key: "family", label: "Family", brief: true, value: (f) => `${f.last_name} ${f.first_name}`, render: (f) => <strong>{fullName(f)}</strong> },
-            { key: "email", label: "Email", value: (f) => f.email, render: (f) => f.email },
-            { key: "children", label: "Children", value: (f) => f.children, render: (f) => f.children },
-            {
-              key: "plan",
-              label: "Pays",
-              brief: true,
-              value: (f) => f.plan,
-              render: (f) => (
-                <select
-                  className="input input--sm"
-                  aria-label={`Plan for ${fullName(f)}`}
-                  value={f.plan}
-                  disabled={busy === `plan-${f.id}`}
-                  onChange={(e) => run(`plan-${f.id}`, () => tuitionApi.setPlan(f.id, e.target.value), { success: "Plan saved.", after: families.reload })}
-                >
-                  <option value="monthly">Monthly</option>
-                  <option value="quarterly">Quarterly</option>
-                </select>
-              ),
-            },
-          ]}
-        />
+        <div className="section-gap--sm">
+          <SearchField id="plan-search" query={query} setQuery={setQuery} label="Find a family" placeholder="Parent, child or email" />
+        </div>
       )}
+      {list.length > 0 && shown.length === 0 && <p className="muted">No families match.</p>}
+      <ul className="rows">
+        {shown.map((f) => (
+          <li key={f.id} className="rows__item family-plans">
+            <div className="rows__main">
+              <strong>{listName(f)}</strong>
+              <span className="table__sub">{f.email}</span>
+              {(f.father || f.mother) && <span className="table__sub">Parents: {[f.father, f.mother].filter(Boolean).join(" and ")}</span>}
+            </div>
+            <ul className="child-plans">
+              {f.children.map((k) => (
+                <li key={k.id}>
+                  <span>
+                    {fullName(k)}
+                    {k.plan_starts && <span className="table__sub">Starts {formatDay(k.plan_starts)}. The current bill is already paid toward, or you changed it.</span>}
+                  </span>
+                  <select
+                    className="input input--sm"
+                    aria-label={`Plan for ${fullName(k)}`}
+                    value={k.plan}
+                    disabled={busy === `plan-${k.id}`}
+                    onChange={(e) => run(`plan-${k.id}`, () => tuitionApi.setPlan(k.id, e.target.value), { success: "Plan saved.", after: families.reload })}
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="quarterly">Quarterly</option>
+                  </select>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -390,6 +412,7 @@ function FeesForm({ saved, notify, onSaved }) {
       monthly: saved ? (saved.monthly_cents / 100).toFixed(2) : "",
       quarterly: saved ? (saved.quarterly_cents / 100).toFixed(2) : "",
       discount: String(saved?.sibling_discount_percent ?? 0),
+      freeFrom: String(saved?.free_from_child ?? ""),
       dueDay: String(saved?.due_day ?? 1),
       first: (saved?.first_month ?? today).slice(0, 7),
       last: (saved?.last_month ?? `${schoolYear(today).to.slice(0, 4)}-06-01`).slice(0, 7),
@@ -403,12 +426,17 @@ function FeesForm({ saved, notify, onSaved }) {
   const monthly = parseUsd(f.monthly);
   const quarterly = parseUsd(f.quarterly);
 
+  const [effect, setEffect] = useState(null); // what saving would do, while waiting for a yes
+  const save = async (fields) => {
+    if (await run("save", async () => (await tuitionApi.saveSettings(fields), true), { success: "Fees saved." })) onSaved();
+  };
   const submit = async (e) => {
     e.preventDefault();
     const fields = {
       monthly_cents: monthly,
       quarterly_cents: quarterly,
       sibling_discount_percent: Number(f.discount),
+      free_from_child: f.freeFrom ? Number(f.freeFrom) : null,
       due_day: Number(f.dueDay),
       first_month: `${f.first}-01`,
       last_month: `${f.last}-01`,
@@ -417,11 +445,14 @@ function FeesForm({ saved, notify, onSaved }) {
       reminders_on: f.on,
       instructions: f.instructions,
     };
-    if (await run("save", async () => (await tuitionApi.saveSettings(fields), true), { success: "Fees saved." })) onSaved();
+    const change = await run("save", () => tuitionApi.previewSettings(fields));
+    if (!change) return;
+    if (change.added + change.changed + change.removed > 0) setEffect({ ...change, fields });
+    else await save(fields);
   };
 
   return (
-    <form className="panel" onSubmit={submit}>
+    <form className="panel" onSubmit={submit} onChange={() => setEffect(null)}>
       <h2 className="panel__title">Fees</h2>
       <p className="panel__subtitle">Changes apply to current and future charges that nobody has paid toward yet. A new due day or month applies to bills that aren't due yet.</p>
       {saved && f.last < toDay(new Date()).slice(0, 7) && (
@@ -436,8 +467,11 @@ function FeesForm({ saved, notify, onSaved }) {
         <Field label="Quarterly fee ($)" hint="For the first child.">
           <input className="input" inputMode="decimal" required placeholder="140.00" {...bind("quarterly")} />
         </Field>
-        <Field label="Sibling discount (%)" hint="For each other child.">
+        <Field label="Sibling discount (%)" hint="For each child after the first.">
           <input className="input" type="number" min="0" max="100" required {...bind("discount")} />
+        </Field>
+        <Field label="Children are free from child number" optional hint="4 means the fourth child and any after. Empty means nobody is free.">
+          <input className="input" type="number" min="2" max="20" {...bind("freeFrom")} />
         </Field>
         <Field label="Due on day" hint="Day of the month, 1 to 28.">
           <input className="input" type="number" min="1" max="28" required {...bind("dueDay")} />
@@ -449,6 +483,7 @@ function FeesForm({ saved, notify, onSaved }) {
           <input className="input" type="month" required min={f.first} {...bind("last")} />
         </Field>
       </div>
+      {monthly !== null && quarterly !== null && <FeeExample monthly={monthly} quarterly={quarterly} discount={Number(f.discount)} freeFrom={Number(f.freeFrom) || Infinity} />}
       <Field label="How to pay" optional hint="Parents see this on their Payments page and in reminders.">
         <textarea className="input" rows={3} maxLength={1000} placeholder="Zelle to…, PayPal to…, checks payable to…" {...bind("instructions")} />
       </Field>
@@ -463,15 +498,63 @@ function FeesForm({ saved, notify, onSaved }) {
         </label>
       </div>
       <div className="reminder-plans">
-        <ReminderPlan title="Monthly families" dues={dueDates(f, "monthly")} before={f.before} on={f.on} bind={bind("before")} />
-        <ReminderPlan title="Quarterly families" dues={dueDates(f, "quarterly")} before={f.beforeQuarterly} on={f.on} bind={bind("beforeQuarterly")} />
+        <ReminderPlan title="Monthly bills" dues={dueDates(f, "monthly")} before={f.before} on={f.on} bind={bind("before")} />
+        <ReminderPlan title="Quarterly bills" dues={dueDates(f, "quarterly")} before={f.beforeQuarterly} on={f.on} bind={bind("beforeQuarterly")} />
       </div>
-      <div className="panel__footer">
-        <ActionButton type="submit" className="btn btn--primary" busy={busy === "save"} disabled={monthly === null || quarterly === null}>
-          Save
-        </ActionButton>
-      </div>
+      {effect ? (
+        <ConfirmStrip
+          title="Save these fees?"
+          tone="info"
+          icon={CreditCard}
+          body={`${effectText(effect)} All bills together go from ${usd(effect.before_cents)} to ${usd(effect.after_cents)}. Bills that were paid toward, reported as paid, or changed by you stay as they are.`}
+          confirmLabel="Save"
+          busy={busy === "save"}
+          onCancel={() => setEffect(null)}
+          onConfirm={() => save(effect.fields)}
+        />
+      ) : (
+        <div className="panel__footer">
+          <ActionButton type="submit" className="btn btn--primary" busy={busy === "save"} disabled={monthly === null || quarterly === null}>
+            Save
+          </ActionButton>
+        </div>
+      )}
     </form>
+  );
+}
+
+function effectText({ added, changed, removed }) {
+  const parts = [added && `${plural(added, "bill")} will be made`, changed && `${plural(changed, "bill")} will change`, removed && `${plural(removed, "bill")} will be removed`].filter(Boolean);
+  return `${parts.join(", ")}.`;
+}
+
+// What a family pays altogether, worked out like the server does, so the settings can be checked.
+function FeeExample({ monthly, quarterly, discount, freeFrom }) {
+  const total = (children, fee) => {
+    const sibling = Math.round((fee * (100 - discount)) / 100);
+    return Array.from({ length: children }, (_, i) => (i + 1 >= freeFrom ? 0 : i === 0 ? fee : sibling)).reduce((a, b) => a + b, 0);
+  };
+  return (
+    <div className="fee-example">
+      <table className="reminder-dates" aria-label="What a family pays">
+        <thead>
+          <tr>
+            <th scope="col">A family with</th>
+            <th scope="col">Monthly</th>
+            <th scope="col">Quarterly</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[1, 2, 3, 4].map((n) => (
+            <tr key={n}>
+              <th scope="row">{plural(n, "child", "ren")}</th>
+              <td>{usd(total(n, monthly))}</td>
+              <td>{usd(total(n, quarterly))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

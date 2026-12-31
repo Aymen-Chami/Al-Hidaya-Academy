@@ -30,6 +30,8 @@ export function plural(n, word, suffix = "s") {
 }
 
 export const fullName = (p) => (p ? `${p.first_name} ${p.last_name}` : "");
+// For lists in alphabetical order, so the order is easy to see.
+export const listName = (p) => `${p.last_name}, ${p.first_name}`;
 
 // "Aisha Khan" -> ["Aisha", "Khan"]; "Mary Ann Lee" -> ["Mary Ann", "Lee"].
 export function splitName(value) {

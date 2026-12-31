@@ -4,6 +4,7 @@ Money is whole cents. The app only tracks payments; it never moves money."""
 from datetime import date, datetime
 
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, String, Text, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -19,6 +20,7 @@ class TuitionSettings(Base):
     monthly_cents: Mapped[int]
     quarterly_cents: Mapped[int]
     sibling_discount_percent: Mapped[int]  # off the fee of every child after the first
+    free_from_child: Mapped[int | None]  # 4 = the fourth child and any after are free; None = nobody is
     due_day: Mapped[int]
     first_month: Mapped[date]
     last_month: Mapped[date]
@@ -31,18 +33,28 @@ class TuitionSettings(Base):
     __table_args__ = (
         CheckConstraint("id = 1", name="single_row"),
         CheckConstraint("sibling_discount_percent BETWEEN 0 AND 100", name="discount_range"),
+        CheckConstraint("free_from_child >= 2", name="free_from_second_child_on"),
         CheckConstraint("due_day BETWEEN 1 AND 28", name="due_day_range"),
         CheckConstraint("last_month >= first_month", name="month_order"),
     )
 
 
 class FamilyPlan(Base):
-    """How a family pays. No row = monthly."""
+    """How a family's children are paid for, unless a child has its own plan. No row = monthly."""
 
     __tablename__ = "family_plans"
 
     family_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     plan: Mapped[TuitionPlan] = mapped_column(db_enum(TuitionPlan, "tuition_plan"))
+
+
+class StudentPlan(Base):
+    """A child paid for differently from what its family's row says. Only families that mix plans have these."""
+
+    __tablename__ = "student_plans"
+
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    plan: Mapped[TuitionPlan] = mapped_column(db_enum(TuitionPlan, "student_plan"))
 
 
 class FamilyParents(Base):
@@ -66,7 +78,7 @@ class ReceiptAddress(Base):
 
 
 class TuitionCharge(Base):
-    """What one family owes for one month or quarter."""
+    """What one family owes for one month or quarter. A family that mixes plans has a bill for each plan."""
 
     __tablename__ = "tuition_charges"
 
@@ -79,7 +91,10 @@ class TuitionCharge(Base):
     due_date: Mapped[date]
     children: Mapped[int]
     child_names: Mapped[str | None] = mapped_column(Text)  # as they were when it was billed
+    # The children it's for. None on bills made before a child could have its own plan: the whole family.
+    child_ids: Mapped[list[int] | None] = mapped_column(ARRAY(BigInteger))
     amount_cents: Mapped[int]
+    full_cents: Mapped[int | None]  # what it would be without the family discount
     # Set once the Principal edits the amount, so automatic updates leave it alone.
     locked: Mapped[bool] = mapped_column(server_default=text("false"))
     reminded_before_at: Mapped[datetime | None]
@@ -87,7 +102,7 @@ class TuitionCharge(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (
-        UniqueConstraint("family_id", "period_start"),
+        UniqueConstraint("family_id", "plan", "period_start"),
         CheckConstraint("amount_cents >= 0", name="amount_not_negative"),
     )
 

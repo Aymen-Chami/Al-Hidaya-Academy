@@ -110,8 +110,10 @@ export const tuitionApi = {
   saveReceiptAddress: (address) => put("/me/receipt-address", { address }),
   settings: () => request("/tuition/settings"),
   saveSettings: (fields) => put("/tuition/settings", fields),
+  // What saving these would do to the bills, without saving.
+  previewSettings: (fields) => post("/tuition/settings/preview", fields),
   families: () => request("/tuition/families"),
-  setPlan: (familyId, plan) => put(`/tuition/families/${familyId}/plan`, { plan }),
+  setPlan: (studentId, plan) => put(`/tuition/students/${studentId}/plan`, { plan }),
   // by: "month" | "quarter"; day: any day in it
   report: (by, day) => request("/tuition/report", { query: { by, day } }),
   reportPdf: (by, day) => downloadFile("/tuition/report.pdf", { by, day }, "tuition.pdf"),

@@ -3,12 +3,16 @@
 from datetime import UTC, date, datetime
 
 import pytest
+from sqlalchemy import update
 
+from app.models import charges_t
 from app.models.enums import Role, TuitionPlan
-from app.services.engine import enrollments, tuition
+from app.services.engine import enrollments, people, tuition
+from app.services.engine.payment_import import import_payments
 from app.services.engine.tuition import fee_for
 from app.services.engine.tx import engine_tx
 from app.services.notify.scheduled import run_scheduled
+from app.services.payments_xlsx import PaymentRow
 from tests import factories as f
 
 V1 = "/api/v1"
@@ -71,6 +75,11 @@ async def set_plan(principal, fam, plan):
 
 def test_sibling_discount_applies_after_the_first_child():
     assert [fee_for(n, 5000, 20) for n in range(4)] == [0, 5000, 9000, 13000]
+
+
+def test_children_can_be_free_from_the_fourth_on():
+    assert [fee_for(n, 10500, 10, 4) for n in range(1, 6)] == [10500, 19950, 29400, 29400, 29400]
+    assert [fee_for(n, 28500, 10, 4) for n in range(1, 6)] == [28500, 54150, 79800, 79800, 79800]
 
 
 async def test_monthly_family_is_charged_and_pays_in_parts(app, at):
@@ -364,3 +373,174 @@ async def test_a_payment_a_parent_reported_is_never_lost_or_changed(app, at):
     kept = (await charges_of(app, fam))[-1]
     assert (kept["id"], kept["amount_cents"], kept["due_date"]) == (november["id"], 5000, "2026-11-05")
     assert kept["notice"] and before == 1  # October is still owed; November waits for the Principal
+
+
+HANDBOOK = {"monthly_cents": 10500, "quarterly_cents": 28500, "sibling_discount_percent": 10, "due_day": 1}
+
+
+async def children_of(app, principal, fam):
+    async with await f.login(app, principal) as c:
+        families = (await c.get(f"{V1}/tuition/families")).json()["families"]
+    return next(x for x in families if x["id"] == fam.id)["children"]
+
+
+async def child_plan(app, principal, child, plan):
+    async with await f.login(app, principal) as c:
+        r = await c.put(f"{V1}/tuition/students/{child['id']}/plan", json={"plan": plan})
+        assert r.status_code == 204, r.text
+
+
+def short(charges):
+    return [(c["plan"], c["label"].split(" (")[0], c["children"], c["amount_cents"]) for c in charges]
+
+
+async def test_one_family_with_one_child_monthly_and_one_quarterly(app, at):
+    at(2026, 12, 31)
+    principal, fam = await start(app, children=2, **HANDBOOK, first_month="2027-01-01")
+    await set_plan(principal, fam, TuitionPlan.QUARTERLY)
+    assert short(await charges_of(app, fam)) == [("quarterly", "Second quarter", 2, 54150)]
+    first, second = await children_of(app, principal, fam)
+    await child_plan(app, principal, second, "monthly")
+    bills = sorted(short(await charges_of(app, fam)))
+    assert bills == [("monthly", "January 2027", 1, 9450), ("quarterly", "Second quarter", 1, 28500)]
+    await run_scheduled()
+    await run_scheduled()
+    assert sorted(short(await charges_of(app, fam))) == bills
+    at(2027, 1, 20)
+    await run_scheduled()
+    assert sorted(short(await charges_of(app, fam)))[0] == ("monthly", "February 2027", 1, 9450)
+    # Discounts follow the order the children were added, whoever pays how.
+    await child_plan(app, principal, second, "quarterly")
+    await child_plan(app, principal, first, "monthly")
+    got = sorted(short(await charges_of(app, fam)))
+    assert got[-1] == ("quarterly", "Second quarter", 1, 25650) and {c[3] for c in got[:-1]} == {10500}
+
+
+async def test_a_paid_quarter_finishes_before_one_childs_plan_changes(app, at):
+    at(2026, 12, 31)
+    principal, fam = await start(app, children=2, **HANDBOOK, first_month="2027-01-01")
+    await set_plan(principal, fam, TuitionPlan.QUARTERLY)
+    (winter,) = await charges_of(app, fam)
+    await pay(app, principal, winter, 100, paid_on="2026-12-31")
+    _, second = await children_of(app, principal, fam)
+    await child_plan(app, principal, second, "monthly")
+    for day in ((2026, 12, 31), (2027, 2, 20)):
+        at(*day)
+        await run_scheduled()
+        assert short(await charges_of(app, fam)) == [("quarterly", "Second quarter", 2, 54150)]
+    assert [c["plan_starts"] for c in await children_of(app, principal, fam)] == [None, "2027-04-01"]
+    at(2027, 3, 20)
+    await run_scheduled()
+    spring = sorted(short(await charges_of(app, fam)))
+    assert spring == [
+        ("monthly", "April 2027", 1, 9450),
+        ("quarterly", "Second quarter", 2, 54150),
+        ("quarterly", "Third quarter", 1, 28500),
+    ]
+
+
+async def test_two_bills_are_paid_and_reminded_separately(app, at):
+    at(2026, 12, 31)
+    principal, fam = await start(app, children=2, **HANDBOOK, first_month="2027-01-01")
+    first, second = await children_of(app, principal, fam)
+    await child_plan(app, principal, first, "quarterly")
+    monthly, _ = sorted(await charges_of(app, fam), key=lambda c: c["plan"])
+    assert monthly["child_names"] == f"{second['first_name']} {second['last_name']}"
+    await pay(app, principal, monthly, 9450, paid_on="2026-12-31")
+    assert await reminders_on(at, 2027, 1, 1) == 1
+    [line] = (await f.outbox("payment_reminder"))[-1]["params"]["charges"]
+    assert line["amount"] == "$285.00" and first["last_name"] in line["label"]
+    async with await f.login(app, principal) as c:
+        report = (await c.get(f"{V1}/tuition/report", params={"day": "2027-01-01"})).json()
+        assert (await c.get(f"{V1}/tuition/report.pdf", params={"day": "2027-01-01"})).content[:4] == b"%PDF"
+    assert sorted(c["status"] for c in report["charges"]) == ["due", "paid"]
+
+
+async def test_a_free_child_gets_no_bill_of_its_own(app, at):
+    principal, fam = await start(app, children=4, **HANDBOOK, free_from_child=4)
+    (charge,) = await charges_of(app, fam)
+    assert (charge["amount_cents"], charge["discount_cents"], charge["children"]) == (29400, 12600, 4)
+    await child_plan(app, principal, (await children_of(app, principal, fam))[3], "quarterly")
+    assert short(await charges_of(app, fam)) == [("monthly", "October 2026", 3, 29400)]
+
+
+async def test_the_preview_counts_bills_and_changes_nothing(app, at):
+    principal, fam = await start(app, children=4)
+    paid = await approved_family(principal, 4)
+    async with engine_tx() as tx:
+        await tuition.sync_charges(tx)
+    await pay(app, principal, (await charges_of(app, paid))[0], 100)
+    async with await f.login(app, principal) as c:
+        r = await c.post(f"{V1}/tuition/settings/preview", json={**FEES, "free_from_child": 4})
+        assert (await c.get(f"{V1}/tuition/settings")).json()["free_from_child"] is None
+        assert (await c.put(f"{V1}/tuition/settings", json={**FEES, "free_from_child": 1})).status_code == 422
+    assert r.json() == {"added": 0, "changed": 1, "removed": 0, "before_cents": 34000, "after_cents": 30000}
+    assert (await charges_of(app, fam))[0]["amount_cents"] == 17000
+    await save_fees(app, principal, free_from_child=4)
+    assert [(await charges_of(app, x))[0]["amount_cents"] for x in (fam, paid)] == [13000, 17000]
+
+
+async def test_bills_from_before_the_upgrade_cover_the_whole_family(app, at):
+    principal, fam = await start(app, children=2)
+    (october,) = await charges_of(app, fam)
+    await pay(app, principal, october, 9000)
+    async with engine_tx() as tx:
+        await tx.session.execute(update(charges_t).values(child_ids=None, full_cents=None))
+    await child_plan(app, principal, (await children_of(app, principal, fam))[0], "quarterly")
+    at(2026, 10, 25)
+    await run_scheduled()
+    assert short(await charges_of(app, fam)) == [
+        ("monthly", "October 2026", 2, 9000),
+        ("monthly", "November 2026", 2, 9000),
+    ]
+
+
+async def test_switching_later_never_bills_a_finished_quarter(app, at):
+    principal, fam = await start(app)
+    await set_plan(principal, fam, TuitionPlan.QUARTERLY)
+    await pay(app, principal, (await charges_of(app, fam))[0], 14000)
+    at(2026, 11, 1)
+    async with engine_tx() as tx:
+        kid = await people.create_student(tx, f.actor(fam), family_id=fam.id, first_name="New", last_name="Child")
+    enrollment = await f.sign_up(fam, kid, await f.create_class())
+    async with engine_tx() as tx:
+        await enrollments.approve(tx, f.actor(principal), enrollment)
+    at(2027, 1, 2)
+    await run_scheduled()
+    await child_plan(app, principal, {"id": kid}, "monthly")
+    first, *rest = await charges_of(app, fam)
+    assert first["children"] == 1  # the fall quarter stays as it was paid
+    assert sorted(short(rest)) == [("monthly", "January 2027", 1, 4000), ("quarterly", "Second quarter", 1, 14000)]
+
+
+async def test_excel_can_set_a_plan_for_one_child_and_pay_its_own_bill(app, at):
+    principal, fam = await start(app, children=2)
+    first, second = await children_of(app, principal, fam)
+    names = [f"{k['first_name']} {k['last_name']}" for k in (first, second)]
+    rows = [
+        PaymentRow(n, name, None, "", "", None, None, plan, None, True, None, None, None, "", None)
+        for n, (name, plan) in enumerate(zip(names, (TuitionPlan.QUARTERLY, TuitionPlan.MONTHLY), strict=True), 2)
+    ]
+    async with engine_tx() as tx:
+        result = await import_payments(tx, f.actor(principal), rows, date(2026, 10, 1))
+    assert [(r["status"], r["amount_cents"], r["plan"]) for r in result["rows"]] == [
+        ("recorded", 14000, "quarterly"),
+        ("recorded", 4000, None),
+    ]
+    async with await f.login(app, principal) as c:
+        assert (await c.get(f"{V1}/tuition/payments.xlsx", params={"day": "2026-10-01"})).is_success
+
+
+async def test_a_reported_payment_shows_whatever_month_is_open(app, at):
+    principal, fam = await start(app)
+    (october,) = await charges_of(app, fam)
+    await notice(app, fam, october)
+    async with await f.login(app, principal) as c:
+        got = {
+            day: (await c.get(f"{V1}/tuition/report", params={"day": day})).json()
+            for day in ("2026-10-01", "2027-03-01")
+        }
+    shown = {
+        day: ([c["id"] for c in r["charges"]], [c["id"] for c in r["reported_elsewhere"]]) for day, r in got.items()
+    }
+    assert shown == {"2026-10-01": ([october["id"]], []), "2027-03-01": ([], [october["id"]])}

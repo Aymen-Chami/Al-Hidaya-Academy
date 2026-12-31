@@ -1,4 +1,4 @@
-"""Payments from an Excel list (Principal only): finds each child's family, sets how it pays, and records
+"""Payments from an Excel list (Principal only): finds each child, sets how it's paid for, and records
 the payments marked as made."""
 
 from collections import defaultdict
@@ -11,13 +11,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
 from app.core.errors import DomainError
-from app.models import charges_t, family_parents_t, family_plans_t, payments_t, students_t, users_t
+from app.models import charges_t, family_parents_t, family_plans_t, payments_t, student_plans_t, students_t, users_t
 from app.models.enums import PaymentMethod, Role, TuitionPlan
 from app.services.attendance_xlsx import split_name
 from app.services.engine import tuition
 from app.services.engine.people import create_user, link_to_family
 from app.services.engine.tx import Actor, EngineTx
 from app.services.payments_xlsx import PaymentRow
+from app.services.queries.tuition import child_plan
 
 
 class ProblemError(Exception):
@@ -111,9 +112,22 @@ async def _save_parents(tx: EngineTx, family_id: int, r: PaymentRow) -> None:
         await tx.session.execute(stmt.on_conflict_do_update(index_elements=["family_id"], set_=given))
 
 
-async def _bill(tx: EngineTx, family_id: int, period: date | str | None, default: date) -> Any:
+async def _plan(tx: EngineTx, student_id: int) -> TuitionPlan:
+    stmt = (
+        select(child_plan)
+        .select_from(students_t)
+        .outerjoin(student_plans_t, student_plans_t.c.student_id == students_t.c.id)
+        .outerjoin(family_plans_t, family_plans_t.c.family_id == students_t.c.family_id)
+        .where(students_t.c.id == student_id)
+    )
+    return (await tx.session.execute(stmt)).scalar_one() or TuitionPlan.MONTHLY
+
+
+async def _bill(tx: EngineTx, family_id: int, student_id: int, period: date | str | None, default: date) -> Any:
     c = charges_t.c
-    charges = (await tx.session.execute(select(charges_t).where(c.family_id == family_id))).all()
+    charges = (await tx.session.execute(select(charges_t).where(c.family_id == family_id).order_by(c.id))).all()
+    # A child's own bill. One that joined after its family's was paid isn't on it, but it's still theirs.
+    charges.sort(key=lambda x: not tuition.covers(x, student_id))
     if isinstance(period, str):
         found = [x for x in charges if _key(x.label) == _key(period)]
         if not found:
@@ -135,9 +149,8 @@ async def import_payments(tx: EngineTx, actor: Actor, rows: list[PaymentRow], de
         raise DomainError("NO_FEES", "Set the fees first, under Fees and reminders.", status_code=422)
     children = await _children(tx)
     out: list[dict[str, Any]] = []
-    families: dict[int, int] = {}  # row -> family
-    current = {p.family_id: p.plan for p in await tx.session.execute(select(family_plans_t))}
-    wanted: dict[int, TuitionPlan] = {}
+    families: dict[int, tuple[int, int]] = {}  # row -> family, child
+    wanted: dict[int, TuitionPlan] = {}  # child -> plan
 
     # First who everyone is and how they pay, so the bills are right before payments go on them.
     for r in rows:
@@ -162,20 +175,20 @@ async def import_payments(tx: EngineTx, actor: Actor, rows: list[PaymentRow], de
         except (ProblemError, DomainError) as exc:
             line["detail"] = getattr(exc, "message", None) or str(exc)
             continue
-        family_id = families[r.row] = child.family_id
+        family_id, _ = families[r.row] = (child.family_id, child.id)
         await _save_parents(tx, family_id, r)
         if r.plan:
-            if wanted.setdefault(family_id, r.plan) != r.plan:
-                line["detail"] = "A brother or sister on this list has the other plan, so that one was used."
-            elif r.plan != current.get(family_id, TuitionPlan.MONTHLY):
+            if wanted.setdefault(child.id, r.plan) != r.plan:
+                line["detail"] = "Another row for this child has the other plan, so that one was used."
+            elif r.plan != await _plan(tx, child.id):
                 line["plan"] = r.plan
-    for family_id, plan in wanted.items():
-        if plan != current.get(family_id, TuitionPlan.MONTHLY):
-            await tuition.set_plan(tx, actor, family_id, plan, sync=False)
+    for student_id, plan in wanted.items():
+        if plan != await _plan(tx, student_id):
+            await tuition.set_student_plan(tx, actor, student_id, plan, sync=False)
     await tuition.sync_charges(tx)
 
     u = users_t.c
-    stmt = select(u.id, u.first_name, u.last_name).where(u.id.in_(set(families.values())))
+    stmt = select(u.id, u.first_name, u.last_name).where(u.id.in_({family_id for family_id, _ in families.values()}))
     parents = {p.id: f"{p.first_name} {p.last_name}" for p in await tx.session.execute(stmt)}
     recorded: dict[int, list[Any]] = defaultdict(list)  # charge -> payments from before this list
     for p in await tx.session.execute(select(payments_t).order_by(payments_t.c.id)):
@@ -185,14 +198,14 @@ async def import_payments(tx: EngineTx, actor: Actor, rows: list[PaymentRow], de
     for r, line in zip(rows, out, strict=True):
         if r.row not in families:
             continue
-        line["parent"] = parents[families[r.row]]
+        line["parent"] = parents[families[r.row][0]]
         if not r.paid:
             line["status"] = "unpaid"
             if r.paid is None and r.amount_cents:
                 line["detail"] = "There's an amount, but Paid is empty, so nothing is recorded."
             continue
         try:
-            charge = await _bill(tx, families[r.row], r.period, default)
+            charge = await _bill(tx, *families[r.row], r.period, default)
             line["label"] = charge.label
             _, paid = await tuition._require_charge(tx, charge.id)
             balance = charge.amount_cents - paid

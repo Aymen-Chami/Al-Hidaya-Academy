@@ -3747,3 +3747,36 @@ button.glance__card:hover,
   color: var(--color-danger);
   font-weight: 600;
 }
+
+/* Payments: each child with its plan beside it, and the example under the fees. */
+.child-plans {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.family-plans {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.family-plans > * {
+  flex: 1 1 16rem;
+}
+.child-plans li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.child-plans li > span {
+  flex: 1 1 7rem;
+}
+.child-plans .input {
+  width: auto;
+}
+.fee-example {
+  max-width: 28rem;
+  margin-block: 0.5rem 1rem;
+}
