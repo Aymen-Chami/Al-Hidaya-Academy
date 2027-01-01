@@ -1,10 +1,11 @@
-// Students whose name matches what was typed, each with a button per class to open them there.
+// Students whose name matches what was typed, each with a button per class to open them there, and one for
+// their whole report card where `onReport` is given.
 import { UserRound } from "lucide-react";
 import { fullName, periodLabel } from "../lib/domain";
 
 const MOST = 12;
 
-export default function StudentMatches({ found, classes, onOpen }) {
+export default function StudentMatches({ found, classes, onOpen, onReport }) {
   if (found.length === 0) return null;
   return (
     <section className="attendance-group" aria-label="Students found">
@@ -17,6 +18,12 @@ export default function StudentMatches({ found, classes, onOpen }) {
               {fullName(s)}
             </span>
             <span className="student-match__classes">
+              {onReport && (
+                <button type="button" className="btn btn--primary btn--sm" aria-label={`Report card for ${fullName(s)}`} onClick={() => onReport(s)}>
+                  Report card
+                </button>
+              )}
+              {onReport && <span className="muted">Add progress in:</span>}
               {s.class_ids
                 .map((id) => classes.find((c) => c.id === id))
                 .filter(Boolean)

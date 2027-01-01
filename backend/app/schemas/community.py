@@ -248,3 +248,98 @@ class ReportsOut(Schema):
     late: list[LateOut]
     enrollment: list[MonthChangeOut]
     teachers: list[TeacherWorkOut] | None  # the Principal only
+
+
+class _ClassRow(Schema):
+    id: int
+    name: str
+    period: Period
+    teacher: str | None
+
+
+class ReportCardClassOut(_ClassRow):
+    students: int
+    skills: int  # 0: the teacher hasn't said what the class works on
+    missing_levels: list[str]
+    missing_comments: list[str]
+
+
+class QuarterChoiceOut(Schema):
+    number: int
+    label: str
+
+
+class ReportCardsOut(Schema):
+    number: int
+    label: str
+    quarters: list[QuarterChoiceOut]
+    classes: list[ReportCardClassOut]
+
+
+class LearningOut(_ClassRow):
+    skill_id: int
+    skill: str
+    counts: list[int]  # Starting, Developing, On track, Mastered
+    unset: list[str]
+    unchanged: list[str]  # at the same level for two months, and not mastered
+
+
+class _RateOut(Schema):
+    rate: int | None
+    last_rate: int | None
+    days: int
+    slipping: bool
+
+
+class PeriodRateOut(_RateOut):
+    period: Period
+
+
+class ClassRateOut(_ClassRow, _RateOut):
+    low: list[str]
+
+
+class AttendanceReportOut(Schema):
+    label: str
+    last_label: str | None
+    low_percent: int
+    periods: list[PeriodRateOut]
+    classes: list[ClassRateOut]
+
+
+class MonthAheadOut(Schema):
+    month: date
+    monthly_cents: int
+    quarterly_cents: int
+    paid_cents: int
+
+
+class TuitionAheadOut(Schema):
+    months: list[MonthAheadOut]
+    due_bills: int  # this school year, due before today
+    paid_on_time: int
+    discount_cents: int
+    free_children: int
+
+
+class TopicOut(Schema):
+    topic: str
+    count: int
+    waiting: int
+
+
+class FamiliesReportOut(Schema):
+    parents: int
+    not_signed_up: list[str]
+    no_child: list[str]
+    no_class: list[str]
+    no_account: list[str]
+    feedback: list[TopicOut] | None  # the Principal only
+
+
+class AnalyticsOut(Schema):
+    report_cards: ReportCardsOut
+    learning: list[LearningOut]
+    attendance: AttendanceReportOut
+    tuition: TuitionAheadOut | None  # the Principal only
+    families: FamiliesReportOut

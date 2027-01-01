@@ -91,21 +91,52 @@ async def undo_entry(kind: UndoKind, entry_id: int, user: CanTeachUser) -> None:
         await engine.undo(tx, actor(user), kind, entry_id)
 
 
-async def _report(
-    student_id: int, user: CurrentUser, session: SessionDep, start: date | None = None, end: date | None = None
-) -> dict:
+def _dates(start: date | None, end: date | None) -> tuple[date, date]:
     year = school_year_of(clock.school_today())
     start, end = start or year.start, end or year.end
     if not timedelta(0) <= end - start <= timedelta(days=366):
         raise DomainError(
             "INVALID_RANGE", "The end date must be after the start date, within one year.", status_code=422
         )
+    return start, end
+
+
+def _pdf(content: bytes, filename: str) -> Response:
+    headers = {"Content-Disposition": f'attachment; filename="{filename}.pdf"', "Cache-Control": "no-store"}
+    return Response(content, media_type="application/pdf", headers=headers)
+
+
+@router.get("/progress/classes/{class_id}/reports.pdf")
+async def class_reports_pdf(
+    class_id: int, user: CanTeachUser, session: SessionDep, start: date | None = None, end: date | None = None
+) -> Response:
+    """Everyone in the class, one report card after the other. As on the page, a teacher's copy has only
+    their own classes' part."""
+    start, end = _dates(start, end)
+    only = None if is_staff(user) else user.id
+    sheet = await progress.class_progress(session, class_id, teacher_id=only)
+    if sheet is None:
+        raise not_found("Class")
+    if not sheet["students"]:
+        raise DomainError("NO_STUDENTS", "Nobody is in this class yet.")
+    reports = [
+        await progress.student_report(session, {**s, "id": s["student_id"]}, start, end, only_teacher_id=only)
+        for s in sheet["students"]
+    ]
+    await session.commit()
+    return _pdf(await asyncio.to_thread(render_student_pdf, *reports), f"report-cards-class-{class_id}")
+
+
+async def _report(
+    student_id: int, user: CurrentUser, session: SessionDep, start: date | None = None, end: date | None = None
+) -> dict:
+    start, end = _dates(start, end)
     student = await progress.may_view(session, student_id, user_id=user.id, is_staff=is_staff(user))
     if student is None:
         raise not_found("Student")
     whole = is_staff(user) or student["family_id"] == user.id
     report = await progress.student_report(session, student, start, end, only_teacher_id=None if whole else user.id)
-    for kind in ("stars", "redemptions", "comments"):
+    for kind in ("stars", "redemptions", "comments"):  # the classes' sections hold the same comments
         for entry in report[kind]:
             entry["can_undo"] = is_staff(user) or entry["created_by"] == user.id
     return report
@@ -123,12 +154,4 @@ async def student_report(report: Report) -> StudentReportOut:
 @router.get("/students/{student_id}/report.pdf")
 async def student_report_pdf(report: Report, session: SessionDep) -> Response:
     await session.commit()
-    pdf = await asyncio.to_thread(render_student_pdf, report)
-    return Response(
-        pdf,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="student-report-{report["student"]["id"]}.pdf"',
-            "Cache-Control": "no-store",
-        },
-    )
+    return _pdf(await asyncio.to_thread(render_student_pdf, report), f"student-report-{report['student']['id']}")

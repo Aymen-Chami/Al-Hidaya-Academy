@@ -1,13 +1,13 @@
 // Staff: pick a class, then a student, and give stars, set levels, comment or exchange points.
 // Teachers get the classes they teach; Management and the Principal get every class.
 import { useCallback, useState } from "react";
-import { CalendarX, ChevronLeft, ChevronRight, Gift, Plus, Star, TrendingUp, Users, X } from "lucide-react";
+import { CalendarX, ChevronLeft, ChevronRight, Download, Gift, Plus, Star, TrendingUp, Users, X } from "lucide-react";
 import { attendanceApi, progressApi } from "../api/endpoints";
 import StudentMatches from "../components/StudentMatches";
 import StudentReport, { LevelMeter } from "../components/StudentReport";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { LEVELS, STAR_REASONS, fullName, matchStudents, periodLabel, plural } from "../lib/domain";
+import { LEVELS, STAR_REASONS, fullName, matchStudents, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
 
 const fetchClasses = () => attendanceApi.classes();
 
@@ -16,10 +16,22 @@ export default function ProgressView({ notify }) {
   const [picked, setPicked] = useState(null);
   const [query, setQuery] = useState("");
   const [student, setStudent] = useState(null); // found by name: opened right away
+  const [reportOf, setReportOf] = useState(null); // the student whose report card is open
   const students = useResource(attendanceApi.students, { interval: 0 });
 
   if (classes.loading) return <LoadingState label="Loading classes…" />;
   if (!classes.data) return <ErrorState error={classes.error} onRetry={classes.reload} />;
+  if (reportOf) {
+    return (
+      <div className="page">
+        <button type="button" className="btn btn--ghost btn--sm section-gap--sm" onClick={() => setReportOf(null)}>
+          <ChevronLeft size={16} aria-hidden="true" />
+          Back
+        </button>
+        <StudentReport studentId={reportOf} notify={notify} />
+      </div>
+    );
+  }
   const only = classes.data.length === 1 ? classes.data[0] : null;
   const cls = only ?? classes.data.find((c) => c.id === picked);
   if (cls) {
@@ -51,7 +63,7 @@ export default function ProgressView({ notify }) {
           <div className="page-tabs page-tabs--field">
             <SearchField id="progress-search" query={query} setQuery={setQuery} label="Find a student or class" placeholder="Student, class or teacher" />
           </div>
-          <StudentMatches found={people} classes={classes.data} onOpen={(c, s) => (setPicked(c.id), setStudent(s.student_id), window.scrollTo({ top: 0 }))} />
+          <StudentMatches found={people} classes={classes.data} onOpen={(c, s) => (setPicked(c.id), setStudent(s.student_id), window.scrollTo({ top: 0 }))} onReport={(s) => (setReportOf(s.student_id), window.scrollTo({ top: 0 }))} />
           {shown.length === 0 && people.length === 0 && <p className="muted">Nothing matches.</p>}
           <ul className="attendance-classes">
             {shown.map((c) => (
@@ -88,6 +100,7 @@ function ClassSheet({ classId, notify, student: found }) {
   return (
     <>
       <Skills {...{ classId, skills, notify }} reload={sheet.reload} />
+      {students.length > 0 && <AllReports classId={classId} notify={notify} />}
       {students.length === 0 ? (
         <EmptyState icon={Users} title="No students in this class yet">
           Students appear here as soon as they're signed up.
@@ -110,6 +123,30 @@ function ClassSheet({ classId, notify, student: found }) {
         </ul>
       )}
     </>
+  );
+}
+
+// Every report card of the class as one PDF, each student on a new page.
+function AllReports({ classId, notify }) {
+  const today = toDay(new Date());
+  const ranges = [schoolYear(today), ...schoolQuarters(today)].filter((r) => r.from <= today);
+  const [index, setIndex] = useState(0);
+  const { run, busy } = useAction(notify);
+  const { from, to } = ranges[index];
+  return (
+    <div className="inline-form section-gap">
+      <select className="input input--sm" aria-label="Dates for the report cards" value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+        {ranges.map((r, i) => (
+          <option key={r.label} value={i}>
+            {r.label}
+          </option>
+        ))}
+      </select>
+      <ActionButton className="btn btn--ghost" busy={busy === "pdf"} onClick={() => run("pdf", () => progressApi.classReportsPdf(classId, from, to), { success: "The report cards were downloaded." })}>
+        <Download size={16} aria-hidden="true" />
+        Download all report cards
+      </ActionButton>
+    </div>
   );
 }
 

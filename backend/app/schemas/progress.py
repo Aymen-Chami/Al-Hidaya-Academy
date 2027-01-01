@@ -67,6 +67,7 @@ UndoKind = Literal["comments", "stars", "redemptions"]
 class _Entry(Schema):
     id: int
     created_at: datetime
+    class_id: int | None
     class_name: str | None
     teacher: str | None
     can_undo: bool
@@ -118,11 +119,28 @@ class ReportStudentOut(Schema):
     last_name: str
 
 
+class ClassSkillReportOut(Schema):
+    name: str
+    history: list[LevelHistoryOut]  # empty: no level was set in these dates
+
+
+class ClassReportOut(Schema):
+    id: int
+    name: str
+    period: Period
+    teacher: str | None
+    attendance: AttendanceTotalsOut
+    stars: int
+    skills: list[ClassSkillReportOut]
+    comments: list[CommentOut]
+
+
 class StudentReportOut(Schema):
     student: ReportStudentOut
     start: date
     end: date
     attendance: AttendanceTotalsOut
+    classes: list[ClassReportOut]
     points: PointsOut
     stars_in_range: int
     stars: list[StarOut]

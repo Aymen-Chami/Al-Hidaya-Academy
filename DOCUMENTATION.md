@@ -260,6 +260,19 @@ without a refresh.
 - When a file has both a list and attendance, the Principal picks which one to import. Attendance is only
   needed to bring back a year that was cleared.
 
+### Reports and report cards
+
+- A child's report card has a section for each class, even one with nothing recorded yet: attendance, stars, levels and
+  comments. A teacher sees only their own classes' part. **Progress** opens it by the student's name, and each class
+  page has **Download all report cards**, one PDF with every student on a new page.
+- **Reports** has tabs for attendance, learning, enrollment, tuition, families and teachers. Tuition, teachers and
+  feedback are for the Principal only. Each count opens the names behind it; the PDF has no names.
+- Report cards are ready when every student has a level for each of the class's skills this school year, and a comment
+  from the quarter. During a quarter's first three weeks the page starts on the quarter before.
+- Tuition ahead adds up the bills already made and those `forecast` (`engine/tuition.py`) expects, by the same rules
+  as `sync_charges`. A test bills the months one by one and compares.
+- Numbers are in `queries/analytics.py`. Nothing here uses AI.
+
 ### Finding and correcting people
 
 - **People** finds an account by the parent's or teacher's name, the email, or a child's name, and shows each family's

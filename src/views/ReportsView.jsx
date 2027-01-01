@@ -1,48 +1,78 @@
 // Slower-moving numbers for the Principal and Management. What needs doing today is on Home.
 import { useState } from "react";
-import { ChartColumn } from "lucide-react";
+import { ChartColumn, Download } from "lucide-react";
 import { reportsApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
+import { AttendanceByClass, Families, Learning, ReportCards, Section, TuitionAhead } from "../components/AnalyticsPanels";
+import { classColumn } from "../components/classColumn";
 import DataTable from "../components/DataTable";
-import { ActionButton, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
+import { ActionButton, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { formatDay, formatHours, periodLabel } from "../lib/domain";
+import { formatDay, formatHours } from "../lib/domain";
+
+const TABS = [
+  { value: "attendance", label: "Attendance" },
+  { value: "learning", label: "Learning" },
+  { value: "enrollment", label: "Enrollment" },
+  { value: "tuition", label: "Tuition", principal: true },
+  { value: "families", label: "Families" },
+  { value: "teachers", label: "Teachers", principal: true },
+];
 
 export default function ReportsView({ notify }) {
   const principal = isPrincipal(useAuth().user);
+  const [tab, setTab] = useState("attendance");
   const res = useResource(reportsApi.get, { interval: 120000 });
-  if (res.loading) return <LoadingState label="Loading the reports…" />;
+  const more = useResource(reportsApi.analytics, { interval: 0 });
+  const { run, busy } = useAction(notify);
+  if (res.loading || more.loading) return <LoadingState label="Loading the reports…" />;
   if (!res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (!more.data) return <ErrorState error={more.error} onRetry={more.reload} />;
   const { seats, late, enrollment, teachers } = res.data;
   return (
     <div className="page">
-      <PageHeader eyebrow="Students" icon={ChartColumn} title="Reports" description="Seats, late arrivals and enrollment, plus when a child appears on the follow-up list." />
+      <PageHeader
+        eyebrow="Students"
+        icon={ChartColumn}
+        title="Reports"
+        description="How the school is doing. What needs doing today is on Home."
+        actions={
+          <ActionButton className="btn btn--ghost" busy={busy === "pdf"} onClick={() => run("pdf", reportsApi.pdf, { success: "The report was downloaded. It has no children's or parents' names." })}>
+            <Download size={16} aria-hidden="true" />
+            Download PDF
+          </ActionButton>
+        }
+      />
+      <div className="page-tabs">
+        <Segmented label="Section" options={TABS.filter((t) => principal || !t.principal)} value={tab} onChange={setTab} />
+      </div>
       <div className="stack">
-        <Seats rows={seats} />
-        <Late rows={late} />
-        <Enrollment rows={enrollment} />
-        {teachers && <Teachers rows={teachers} />}
-        {principal && <FollowUpRule notify={notify} />}
+        {tab === "attendance" && (
+          <>
+            <AttendanceByClass data={more.data.attendance} />
+            <Late rows={late} />
+            {principal && <FollowUpRule notify={notify} />}
+          </>
+        )}
+        {tab === "learning" && (
+          <>
+            <ReportCards first={more.data.report_cards} notify={notify} />
+            <Learning rows={more.data.learning} />
+          </>
+        )}
+        {tab === "enrollment" && (
+          <>
+            <Seats rows={seats} />
+            <Enrollment rows={enrollment} />
+          </>
+        )}
+        {tab === "tuition" && <TuitionAhead data={more.data.tuition} />}
+        {tab === "families" && <Families data={more.data.families} />}
+        {tab === "teachers" && teachers && <Teachers rows={teachers} />}
       </div>
     </div>
   );
 }
-
-function Section({ title, subtitle, empty, children }) {
-  return (
-    <section className="panel" aria-label={title}>
-      <h2 className="panel__title">{title}</h2>
-      <p className="muted">{empty || subtitle}</p>
-      {!empty && children}
-    </section>
-  );
-}
-
-const classColumn = { key: "name", label: "Class", brief: true, value: (r) => r.name, render: (r) => <strong>{r.name}</strong> };
-const whoColumns = [
-  { key: "period", label: "Period", value: (r) => r.period, render: (r) => periodLabel(r.period) },
-  { key: "teacher", label: "Teacher", value: (r) => r.teacher ?? "", render: (r) => r.teacher },
-];
 
 function seatNote(r) {
   if (r.waitlist > 0) return <Pill tone="warning">{r.waitlist} waiting</Pill>;
@@ -61,7 +91,6 @@ function Seats({ rows }) {
         initialSort="note"
         columns={[
           classColumn,
-          ...whoColumns,
           { key: "students", label: "Students", value: (r) => r.students, render: (r) => `${r.students} of ${r.capacity}` },
           // Waiting first, then the emptiest.
           { key: "note", label: "Seats", brief: true, value: (r) => (r.waitlist > 0 ? -r.waitlist : r.students / r.capacity), render: seatNote },
@@ -81,7 +110,6 @@ function Late({ rows }) {
         rowLabel={(r) => r.name}
         columns={[
           classColumn,
-          ...whoColumns,
           { key: "tardy", label: "Tardy marks", value: (r) => r.tardy, render: (r) => `${r.tardy} of ${r.marks}` },
           { key: "share", label: "Late", brief: true, value: share, render: (r) => `${share(r)}%` },
         ]}

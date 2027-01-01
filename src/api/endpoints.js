@@ -141,6 +141,8 @@ export const progressApi = {
   undo: (kind, id) => del(`/progress/entries/${kind}/${id}`),
   report: (studentId, start, end) => request(`/students/${studentId}/report`, { query: { start, end } }),
   reportPdf: (studentId, start, end) => downloadFile(`/students/${studentId}/report.pdf`, { start, end }, "student-report.pdf"),
+  // Everyone in a class, one after the other.
+  classReportsPdf: (classId, start, end) => downloadFile(`/progress/classes/${classId}/reports.pdf`, { start, end }, "report-cards.pdf"),
 };
 
 export const messagesApi = {
@@ -252,6 +254,10 @@ export const timesheetApi = {
 
 export const reportsApi = {
   get: () => request("/admin/reports"),
+  // Report cards, learning, attendance by class, tuition ahead (the Principal), and families.
+  analytics: () => request("/admin/analytics"),
+  reportCards: (quarter) => request("/admin/report-cards", { query: { quarter } }),
+  pdf: () => downloadFile("/admin/reports.pdf", undefined, "school-report.pdf"),
   followUp: () => request("/admin/follow-up-settings"),
   saveFollowUp: (fields) => put("/admin/follow-up-settings", fields),
 };

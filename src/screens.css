@@ -3808,6 +3808,7 @@ button.glance__card:hover,
 }
 .student-match__classes {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
@@ -3990,4 +3991,85 @@ button.glance__card:hover,
   display: grid;
   gap: var(--space-3);
   padding: var(--space-5);
+}
+
+/* Reports: names behind a count, and students per level from light to dark. */
+.names summary {
+  width: fit-content;
+  min-height: 28px;
+  color: var(--color-indigo-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+.names ul {
+  display: grid;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.level-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.level-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.level-key i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+.level-split {
+  display: flex;
+  gap: 2px;
+  min-width: 150px;
+}
+.level-split i {
+  min-width: 22px;
+  padding: 3px 0;
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  font-style: normal;
+  font-weight: 600;
+  text-align: center;
+}
+.step-0 {
+  border: 1px dashed var(--color-ink-muted);
+  color: var(--color-ink);
+}
+.step-1 {
+  background: #cdd6ef;
+  color: #1a2445;
+}
+.step-2 {
+  background: #98a8d9;
+  color: #1a2445;
+}
+.step-3 {
+  background: #5166ab;
+  color: #fff;
+}
+.step-4 {
+  background: #1f2b57;
+  color: #fff;
+}
+.class-report {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-line);
+}
+.learning__class {
+  display: block;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
