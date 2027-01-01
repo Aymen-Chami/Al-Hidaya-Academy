@@ -31,6 +31,8 @@ _BUTTONS = {
     "pay_entered": ("See your hours", "my-hours"),
     "new_message": ("Answer in the app", "messages"),
     "newsletter_reminder": ("Write the newsletter", "newsletter"),
+    "after_class": ("Open my checklist", "home"),
+    "miss_you": ("See what's new", "home"),
 }
 _CODES = {"signup_code": "Your verification code", "login_code": "Your login code", "reset_code": "Reset your password"}
 

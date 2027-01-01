@@ -126,13 +126,28 @@ def event_announcement(event: dict, cal: dict) -> dict[str, str]:
     return {"title": f"{label}{event['title']}"[:120], "body": body}
 
 
+PUBLISH_HOUR = 9
+
+
+def newest_published() -> date:
+    """The latest Sunday whose newsletters (and homework) parents can see: from Tuesday at 9 am."""
+    now = clock.school_now()
+    sunday = now.date() - timedelta(days=(now.weekday() + 1) % 7)
+    since = (now.date() - sunday).days
+    return sunday if since > 2 or (since == 2 and now.hour >= PUBLISH_HOUR) else sunday - timedelta(days=7)
+
+
 async def homework(session: AsyncSession, family_id: int) -> list[dict]:
     """The latest homework in each class this family's children are approved in, per child."""
     last_reset = (await session.execute(select(func.max(archives_t.c.created_at)))).scalar_one()
     this_year = [newsletters_t.c.created_at > last_reset] if last_reset else []
     newest = (
         select(newsletters_t.c.class_id, func.max(newsletters_t.c.sunday).label("sunday"))
-        .where(newsletters_t.c.sunday >= clock.school_today() - timedelta(days=HOMEWORK_DAYS), *this_year)
+        .where(
+            newsletters_t.c.sunday >= clock.school_today() - timedelta(days=HOMEWORK_DAYS),
+            newsletters_t.c.sunday <= newest_published(),
+            *this_year,
+        )
         .group_by(newsletters_t.c.class_id)
         .subquery("newest")
     )

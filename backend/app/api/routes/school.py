@@ -167,6 +167,7 @@ async def get_insights(user: AdminUser, session: SessionDep) -> InsightsOut:
             "attendance": await insights.attendance_by_day(session),
             "classes": await insights.class_sizes(session),
             "follow_up": await reports.follow_up(session),
+            "followed_up": await reports.followed_up(session),
             "latest_day": await reports.latest_day(session),
             "missing_safety": await reports.missing_safety(session),
             "tuition": await insights.tuition_by_month(session) if principal else None,

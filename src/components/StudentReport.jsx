@@ -4,9 +4,11 @@ import { useCallback, useState } from "react";
 import { Download, Star, Undo2 } from "lucide-react";
 import { progressApi } from "../api/endpoints";
 import { useAction, useResource } from "../lib/hooks";
-import { LEVELS, STARS_PER_POINT, STAR_REASONS, formatDate, fullName, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
+import { LEVELS, STARS_PER_POINT, formatDate, fullName, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
 import { cx } from "../lib/cx";
+import { starReason } from "../lib/values";
 import { ActionButton, ErrorState, Field, LoadingState } from "./ui";
+import { ValueBadges, WeeklyStars } from "./Values";
 
 export default function StudentReport({ studentId, notify, version = 0, onUndo, title }) {
   const today = toDay(new Date());
@@ -84,7 +86,7 @@ function ClassReport({ c, comments }) {
 }
 
 function ReportBody({ r, undo, busy }) {
-  const { attendance: a, points: p } = r;
+  const { attendance: a, points: p, growth: g } = r;
   const Undo = ({ kind, entry }) =>
     undo && entry.can_undo ? (
       <ActionButton className="icon-btn" busy={busy === `undo-${kind}-${entry.id}`} onClick={() => undo(kind, entry.id)} aria-label="Take this back" title="Take this back">
@@ -108,7 +110,7 @@ function ReportBody({ r, undo, busy }) {
     <>
       <dl className="facts">
         <Fact label="Attendance" value={a.rate == null ? "–" : `${a.rate}%`} note={`${a.on_time} on time, ${a.tardy} tardy, ${a.absent} absent`} progress={a.rate} />
-        <Fact label="Stars" value={r.stars_in_range} note={`${p.stars} in total`} />
+        <Fact label="Stars this week" value={g.week} note={`${g.year} this school year`} />
         <Fact
           label="Points left"
           value={p.points_left}
@@ -117,6 +119,11 @@ function ReportBody({ r, undo, busy }) {
           gold
         />
       </dl>
+
+      <h3 className="report__heading">Growing in our values</h3>
+      <p className="muted">{`${plural(r.stars_in_range, "star")} in these dates${g.other > 0 ? `, ${g.other} of them from before we used the values` : ""}.`}</p>
+      <ValueBadges values={g.values} />
+      <WeeklyStars weeks={g.weeks} />
 
       {r.classes.length === 0 && <p className="muted">Not in any class in these dates.</p>}
       {r.classes.map((c) => (
@@ -145,7 +152,7 @@ function ReportBody({ r, undo, busy }) {
                           <Star key={i} size={16} fill="currentColor" aria-hidden="true" />
                         ))}
                       </span>{" "}
-                      {STAR_REASONS[e.reason]}
+                      {starReason(e.reason)}
                     </>
                   ) : (
                     `Prize: ${e.prize} (${plural(e.points, "point")} used)`

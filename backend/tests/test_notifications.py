@@ -105,6 +105,10 @@ def test_every_template_renders():
         "body": "Salaam",
         "sunday": "October 4",
         "classes": ["Seerah"],
+        "hours": True,
+        "left": ["Seerah: take attendance"],
+        "visited": True,
+        "stars": [{"child": "Zaid", "stars": 1}],
     }
     digest = [{"name": "Seerah", "covered": "Badr", "homework": None, "teacher": "Aisha K."}]
     digest[0] |= {"period": "Period 2", "children": ["Zaid"]}

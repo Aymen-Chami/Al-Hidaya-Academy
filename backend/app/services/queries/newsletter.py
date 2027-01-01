@@ -7,7 +7,7 @@ from app.models import archives_t, attendance_t, classes_t, enrollments_t, newsl
 from app.models.enums import ACTIVE_STATUSES, AttendanceStatus
 from app.models.user import teacher_label
 from app.services.queries.common import seat_counts, teacher_ref
-from app.services.queries.community import day_off
+from app.services.queries.community import day_off, newest_published
 
 
 async def newsletter_status(session: AsyncSession, sunday: date, *, teacher_id: int | None) -> list[dict]:
@@ -94,6 +94,7 @@ async def family_newsletters(session: AsyncSession, family_id: int, limit: int =
         .outerjoin(users_t, users_t.c.id == newsletters_t.c.author_id)
         .where(
             newsletters_t.c.class_id.in_(my_classes),
+            newsletters_t.c.sunday <= newest_published(),
             *([newsletters_t.c.created_at > last_reset] if last_reset else []),
         )
         .order_by(newsletters_t.c.sunday.desc(), classes_t.c.period, classes_t.c.sort_order)

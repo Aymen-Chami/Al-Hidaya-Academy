@@ -1,7 +1,12 @@
 """The student report as a PDF."""
 
+from pathlib import Path
+
 from app.core import clock
+from app.models.enums import GROWTH
 from app.services.pdf_base import HEADINGS, SchoolPDF
+
+VALUES = Path(__file__).parents[1] / "assets" / "values"
 
 LEVELS = {1: "Starting", 2: "Developing", 3: "On track", 4: "Mastered"}
 
@@ -45,6 +50,24 @@ def _comment(pdf: SchoolPDF, c: dict) -> None:
     pdf.line_of_text(c["body"], 9)
 
 
+def _values(pdf: SchoolPDF, values: list[dict]) -> None:
+    """The six badges in a row, with the stars under each. One without stars yet is faded."""
+    size, gap = 27.0, (pdf.epw - 6 * 27.0) / 5
+    pdf.keep_together(size + 12)
+    pdf.ln(1.5)
+    top = pdf.get_y()
+    for n, v in enumerate(values):
+        x = pdf.l_margin + n * (size + gap)
+        with pdf.local_context(fill_opacity=1.0 if v["stars"] else 0.35):
+            pdf.image(VALUES / f"{v['value']}.png", x=x, y=top, w=size, alt_text=GROWTH[v["value"]])
+        pdf.set_xy(x, top + size + 1)
+        pdf.set_font("DejaVu", "B", 11)
+        pdf.set_text_color(20 if v["stars"] else 140)
+        pdf.cell(size, 5, f"{v['stars']} \u2605", align="C")
+    pdf.set_text_color(20)
+    pdf.set_y(top + size + 8)
+
+
 def _report(pdf: SchoolPDF, report: dict) -> None:
     student, start, end = report["student"], report["start"], report["end"]
     pdf.line_of_text("Student report", 11, gray=90)
@@ -56,14 +79,22 @@ def _report(pdf: SchoolPDF, report: dict) -> None:
         pdf.keep_together(34)
         pdf.line_of_text(title, 12, bold=True)
 
-    p = report["points"]
-    section("All classes together")
-    pdf.line_of_text(_attendance(report["attendance"]), 9)
-    pdf.line_of_text(
-        f"Stars: {report['stars_in_range']} in these dates, {p['stars']} in total. "
+    p, growth = report["points"], report["growth"]
+    section("Growing in our values")
+    pdf.line_of_text("Stars for each value in these dates.", 9, gray=90)
+    _values(pdf, growth["values"])
+    in_dates = report["stars_in_range"]
+    lines = [
+        f"Stars: {growth['week']} this week, {in_dates} in these dates, {growth['year']} this school year.",
         f"Points: {p['points_earned']} earned, {p['points_used']} used, {p['points_left']} left.",
-        9,
-    )
+        "Every 5 stars make 1 point. Points can be exchanged for prizes in class.",
+    ]
+    if growth["other"]:
+        lines.append(f"{growth['other']} of the stars in these dates were given before we used the values.")
+    pdf.line_of_text(" ".join(lines), 9)
+
+    section("Attendance in all classes")
+    pdf.line_of_text(_attendance(report["attendance"]), 9)
 
     for c in report["classes"]:
         section(c["name"])
@@ -97,5 +128,3 @@ def _report(pdf: SchoolPDF, report: dict) -> None:
         pdf.ln(1.5)
         rows = [(_day(r["created_at"]), r["prize"], str(r["points"])) for r in report["redemptions"]]
         _table(pdf, ("Date", "Prize", "Points"), (35, 140, 25), rows)
-    pdf.ln(4)
-    pdf.line_of_text("Every 5 stars make 1 point. Points can be exchanged for prizes in class.", 8, gray=90)

@@ -134,7 +134,6 @@ export const CHARGE_STATUS = {
 
 // Skill levels, 1 to 4 (the PDF report uses the same words).
 export const LEVELS = { 1: "Starting", 2: "Developing", 3: "On track", 4: "Mastered" };
-export const STAR_REASONS = { behavior: "Behavior", classwork: "Class work" };
 export const STARS_PER_POINT = 5;
 
 // 0.4 -> "under 1 hour", 5.2 -> "5 hours", 60 -> "3 days"

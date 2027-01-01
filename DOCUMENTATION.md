@@ -215,6 +215,27 @@ without a refresh.
 - Enrollment is recorded from the first time this version runs (`engine/enrollment_log.py`). The children already
   there, and everyone leaving at the yearly reset or coming back after it, aren't counted as joining or leaving.
 
+- **Done** on the follow-up list takes a child off it, with a note if wanted, until the next absence
+  (`follow_ups_done`). Those of the last 30 days are listed below and can be undone.
+
+### After class: the checklist, the reminder and the rating
+
+- Teachers see a checklist for the latest Sunday on Home (`queries/teaching.py`). Attendance, stars, a level or comment,
+  the newsletter and hours tick themselves. The Principal adds other lines in Reports > Teachers; they count from the
+  day they're added.
+- On Sunday from 2 pm, teachers with something left get one email, with their hours first. Nothing goes out when school
+  was closed.
+- **Teachers' rating** (the Principal only) averages four equal shares over the last 4 school days: classes with
+  attendance fully taken, students given stars, students with a level or comment, and checklist lines done. A Sunday's
+  checklist counts once Monday is over.
+
+### Who uses the portal
+
+- Opening the app, or coming back to it, is a visit; within half an hour it's the same one (`portal_visits`). What people
+  do isn't recorded, and days older than 400 are deleted. Only the Principal sees it, in Reports > Portal use.
+- The Principal can turn on a "We miss you" email (`engine/miss_you.py`) to parents away for 1 or 2 weeks. It goes out on
+  Thursday at 5 pm, three times at most until they come back, and not during a school break. It is off at first.
+
 ### Removing a child
 
 - A child without records is removed right away. With attendance or progress records, the parent's request
@@ -222,8 +243,9 @@ without a refresh.
 
 ### Weekly newsletter email
 
-- Teachers write one entry per class (so per period). On Wednesday from 9 am, each family gets one email
+- Teachers write one entry per class (so per period), due by the end of Monday. On Tuesday from 9 am, each family gets one email
   with only the classes their children hold an approved place in, labelled with period and child.
+- Parents see newsletters and homework in the app from that same moment (`newest_published`), not before.
 - Entries written after that email are in the app only.
 
 ### Announcements
@@ -284,7 +306,7 @@ without a refresh.
 - **Give feedback** (Messages, and the chat) is a message to the Principal whose subject starts with "Feedback: ". The
   Principal has a tab for them.
 - The question box is in the corner of every page for anyone logged in (`src/components/ChatCorner.jsx`).
-- When staff correct a teacher's newsletter, the teacher stays its author. Corrections after Wednesday aren't emailed.
+- When staff correct a teacher's newsletter, the teacher stays its author. Corrections after Tuesday morning aren't emailed.
 
 ### Tuition
 
@@ -333,7 +355,11 @@ without a refresh.
 
 - Teachers list what a class works on, then set a level per student: Starting, Developing, On track,
   Mastered. Each change is kept, so the report shows where a child started.
-- 1 to 5 stars at a time, for behavior or class work. Every 5 stars in total make 1 point. Points are
+- Stars are given for one of the school's six values, which spell GROWTH (`models/enums.py`, `src/lib/values.js`). In a
+  class, the teacher picks a value and taps the students: every tap is 1 star, saved at once, with Undo. A student's own
+  page gives 1 to 5 at a time. Older stars, for behavior or class work, still count.
+- The report card shows the stars per value, this week (from Sunday), this school year, and each week in a chart.
+- Every 5 stars in total make 1 point. Points are
   shared across a child's classes, and spent points are deducted.
 - The student report (screen and PDF) shows attendance, stars, points, levels and comments. Parents see
   their own children's, staff everyone's, and teachers only the part from their own classes.
@@ -344,7 +370,7 @@ without a refresh.
 - Parents write to their children's teachers or ask the Principal. The other side gets an email.
 - The Principal can read every teacher conversation and sees each teacher's usual response time and
   unanswered messages. The Messages page tells parents and teachers this.
-- Teachers write a newsletter per class and Sunday. On Tuesday at 9 am school time, teachers who owe
+- Teachers write a newsletter per class and Sunday. On Monday at 9 am school time, teachers who owe
   one get one email. A Sunday counts only if attendance was taken; a class marked Other owes nothing.
 - **Ask** answers from the Principal's approved answers, the published classes and the fees. With
   `OPENAI_API_KEY` set, an OpenAI model words the reply; otherwise the closest answer is shown. The
@@ -795,7 +821,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | `/attendance/classes*` | – | – | own | ✓ | ✓ |
 | `GET /me/attendance` | – | own | own | own | own |
 | `/assistant/answers*`, `/messages/oversight`, `/admin/import*`, `/admin/removals*`, `/tuition/settings`, `PATCH /tuition/charges/{id}` | – | – | – | – | ✓ |
-| Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings` | – | – | – | – | ✓ |
+| Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings`, `/admin/checklist-items`, `/admin/portal-use` | – | – | – | – | ✓ |
 | `/progress/*`, `/newsletters*` | – | – | own | ✓ | ✓ |
 | `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own |
 | `/admin/enrollment.pdf`, `/admin/students.xlsx`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |

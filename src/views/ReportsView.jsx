@@ -1,11 +1,13 @@
 // Slower-moving numbers for the Principal and Management. What needs doing today is on Home.
 import { useState } from "react";
-import { ChartColumn, Download } from "lucide-react";
+import { ChartColumn, Download, Star } from "lucide-react";
 import { reportsApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
 import { AttendanceByClass, Families, Learning, ReportCards, Section, TuitionAhead } from "../components/AnalyticsPanels";
+import { ChecklistItems } from "../components/AfterClass";
 import { classColumn } from "../components/classColumn";
 import DataTable from "../components/DataTable";
+import PortalUse from "../components/PortalUse";
 import { ActionButton, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { formatDay, formatHours } from "../lib/domain";
@@ -17,6 +19,7 @@ const TABS = [
   { value: "tuition", label: "Tuition", principal: true },
   { value: "families", label: "Families" },
   { value: "teachers", label: "Teachers", principal: true },
+  { value: "portal", label: "Portal use", principal: true },
 ];
 
 export default function ReportsView({ notify }) {
@@ -68,7 +71,13 @@ export default function ReportsView({ notify }) {
         )}
         {tab === "tuition" && <TuitionAhead data={more.data.tuition} />}
         {tab === "families" && <Families data={more.data.families} />}
-        {tab === "teachers" && teachers && <Teachers rows={teachers} />}
+        {tab === "portal" && <PortalUse notify={notify} />}
+        {tab === "teachers" && teachers && (
+          <>
+            <Teachers rows={teachers} />
+            <ChecklistItems notify={notify} />
+          </>
+        )}
       </div>
     </div>
   );
@@ -139,24 +148,82 @@ function Enrollment({ rows }) {
   );
 }
 
+// The rating is the average of the four shares beside it, out of 5.
 function Teachers({ rows }) {
-  const done = (a, b) => (b === 0 ? null : a === b ? <Pill tone="success">All</Pill> : `${a} of ${b}`);
+  const [open, setOpen] = useState(null);
+  const share = (a, b, what) =>
+    b > 0 && (
+      <span className="share">
+        <strong>{Math.round((100 * a) / b)}%</strong>
+        <span className="table__sub">{`${a} of ${b} ${what}`}</span>
+      </span>
+    );
   return (
-    <Section title="Teacher follow-through" subtitle="The last 4 school days. Only you see this. It's for a friendly reminder, not a ranking." empty={rows.length === 0 && "Appears once teachers have classes with students."}>
+    <Section title="Teachers' rating" subtitle="The last 4 school days. Only the Principal sees this." empty={rows.length === 0 && "Appears once teachers have classes with students."}>
+      <p className="muted section-gap--sm">The rating is the average of four parts that count the same: attendance fully taken, students given stars for our values, students with a level or comment, and the checklist after class. It shows what was entered in the app, not how well someone teaches, so use it to see who needs a hand.</p>
       <DataTable
-        label="Teacher follow-through"
+        label="Teachers' rating"
         rows={rows}
         rowLabel={(r) => r.name}
         initialSort="name"
+        renderDetail={(r) => open === r.id && <TeacherDetail t={r} />}
         columns={[
           { key: "name", label: "Teacher", brief: true, value: (r) => r.name, render: (r) => <strong>{r.name}</strong> },
-          { key: "attendance", label: "Attendance taken", value: (r) => r.attendance_done / (r.attendance_due || 1), render: (r) => done(r.attendance_done, r.attendance_due) },
-          { key: "newsletters", label: "Newsletters", value: (r) => r.newsletters_done / (r.newsletters_due || 1), render: (r) => done(r.newsletters_done, r.newsletters_due) },
-          { key: "reply", label: "Usually answers in", value: (r) => r.typical_hours ?? 1e9, render: (r) => r.typical_hours != null && formatHours(r.typical_hours) },
-          { key: "waiting", label: "Parents waiting", brief: true, value: (r) => r.waiting, render: (r) => (r.waiting > 0 ? <Pill tone="warning">{r.waiting} waiting</Pill> : "None") },
+          {
+            key: "rating",
+            label: "Rating",
+            brief: true,
+            value: (r) => r.score ?? -1,
+            render: (r) =>
+              r.score != null && (
+                <span className="rating">
+                  <Star size={16} aria-hidden="true" />
+                  <strong>{(r.score / 20).toFixed(1)}</strong> of 5
+                </span>
+              ),
+          },
+          { key: "attendance", label: "Attendance", value: (r) => r.attendance_done / (r.attendance_due || 1), render: (r) => share(r.attendance_done, r.attendance_due, "classes") },
+          { key: "stars", label: "Stars for values", value: (r) => r.starred / (r.students || 1), render: (r) => share(r.starred, r.students, "students") },
+          { key: "progress", label: "Level or comment", value: (r) => r.updated / (r.students || 1), render: (r) => share(r.updated, r.students, "students") },
+          { key: "checklist", label: "Checklist", value: (r) => r.checklist_done / (r.checklist_due || 1), render: (r) => share(r.checklist_done, r.checklist_due, "done") },
+          {
+            key: "more",
+            label: "",
+            end: true,
+            render: (r) => (
+              <button type="button" className="btn btn--ghost btn--sm" aria-expanded={open === r.id} aria-label={`More about ${r.name}`} onClick={() => setOpen(open === r.id ? null : r.id)}>
+                {open === r.id ? "Close" : "More"}
+              </button>
+            ),
+          },
         ]}
       />
     </Section>
+  );
+}
+
+function TeacherDetail({ t }) {
+  return (
+    <div className="teacher-detail">
+      <div>
+        <h3 className="rows__title">Left from the last school day</h3>
+        {t.left.length === 0 ? (
+          <p className="muted">{t.attendance_due > 0 ? "Nothing, all done." : "No school day yet."}</p>
+        ) : (
+          <ul className="plain-list">
+            {t.left.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div>
+        <h3 className="rows__title">Also</h3>
+        <p>{t.newsletters_due > 0 ? `Newsletters: ${t.newsletters_done} of ${t.newsletters_due} written.` : "No newsletter was due yet."}</p>
+        <p>{t.typical_hours != null ? `Usually answers parents in ${formatHours(t.typical_hours)}.` : t.waiting === 0 && "No parent messages to answer yet."}</p>
+        {t.waiting > 0 && <p>{t.waiting === 1 ? "1 parent is" : `${t.waiting} parents are`} waiting for an answer.</p>}
+      </div>
+    </div>
   );
 }
 

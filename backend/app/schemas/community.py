@@ -1,9 +1,9 @@
-from datetime import date
-from typing import Annotated, Self
+from datetime import date, datetime
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
-from app.models.enums import EventKind, ItemKind, Period
+from app.models.enums import EventKind, ItemKind, Period, Role
 from app.schemas.common import Schema
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -184,6 +184,15 @@ class ChildRef(Schema):
     email: str | None
 
 
+class FollowedUpOut(Schema):
+    student_id: int
+    first_name: str
+    last_name: str
+    note: str | None
+    by: str | None
+    done_at: datetime
+
+
 class FollowUpOut(ChildRef):
     absences_in_row: int
     rate: int | None  # this quarter, once there are enough days to say
@@ -224,11 +233,88 @@ class LateOut(Schema):
     marks: int
 
 
+class PortalPersonOut(Schema):
+    id: int
+    first_name: str
+    last_name: str
+    role: Role
+    last_at: datetime | None
+    days: int  # of the last 30
+    visits: int  # in them
+    reminded: date | None  # the latest "we miss you" email
+
+
+class PortalWeekOut(Schema):
+    sunday: date
+    role: Role
+    people: int
+
+
+class PortalSettingsIn(Schema):
+    miss_you_days: Literal[7, 14] | None  # parents away this long get a friendly email; None = nobody
+
+
+class PortalUseOut(Schema):
+    since: date | None  # the first day counted
+    miss_you_days: int | None
+    people: list[PortalPersonOut]
+    weeks: list[PortalWeekOut]
+
+
+class ChecklistEntryOut(Schema):
+    key: str  # attendance, stars, progress, newsletter, hours, or own: one the Principal added
+    label: str
+    done: bool
+
+
+class ChecklistClassOut(Schema):
+    id: int
+    name: str
+    period: Period
+    items: list[ChecklistEntryOut]
+
+
+class ChecklistGeneralOut(ChecklistEntryOut):
+    id: int | None  # set for the ones teachers tick themselves
+
+
+class MyChecklistOut(Schema):
+    day: date
+    off: str | None
+    classes: list[ChecklistClassOut]
+    general: list[ChecklistGeneralOut]
+
+
+class ChecklistItemIn(Schema):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class ChecklistItemOut(Schema):
+    id: int
+    name: str
+
+
+class TickIn(Schema):
+    day: date
+    done: bool
+
+
+class FollowUpDoneIn(Schema):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+
+
 class TeacherWorkOut(Schema):
     id: int
     name: str
     attendance_done: int
     attendance_due: int
+    students: int
+    starred: int  # of them, given stars in these days
+    updated: int  # of them, with a new level or comment
+    checklist_done: int
+    checklist_due: int
+    score: int | None  # the average of the four shares, out of 100
+    left: list[str]  # open on the checklist of the last school day
     newsletters_done: int
     newsletters_due: int
     typical_hours: float | None

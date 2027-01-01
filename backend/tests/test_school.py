@@ -187,7 +187,7 @@ async def test_corrected_and_old_absences_send_nothing(app, at):
     assert await absences() == []
 
 
-async def test_each_family_gets_one_newsletter_email_on_wednesday(app, at):
+async def test_each_family_gets_one_newsletter_email_on_tuesday(app, at):
     _, cls, fam, kid = await taught_child()
     second = await f.create_class(period=Period.TWO)
     await f.sign_up(fam, kid, second)
@@ -197,7 +197,7 @@ async def test_each_family_gets_one_newsletter_email_on_wednesday(app, at):
             r = await c.put(f"{V1}/newsletters/{class_id}/2026-10-04", json={"covered": text})
             assert r.status_code == 204
     sent = []
-    for day, hour in ((6, 12), (7, 8), (7, 9), (7, 15), (8, 9), (9, 9)):
+    for day, hour in ((5, 12), (6, 8), (6, 9), (6, 15), (7, 9), (8, 9)):
         at(day, hour)
         await run_scheduled()
         sent.append(len(await f.outbox("weekly_newsletter")))
@@ -215,7 +215,7 @@ async def test_siblings_periods_are_combined_and_other_periods_left_out(app, at)
     async with await f.login(app, await f.create_user(Role.PRINCIPAL)) as c:
         for class_id in (p1, p2, p3):
             await c.put(f"{V1}/newsletters/{class_id}/2026-10-04", json={"covered": f"Class {class_id}"})
-    at(7, 9)
+    at(6, 9)
     await run_scheduled()
     (mail,) = await f.outbox("weekly_newsletter")
     got = [(c["period"], c["covered"], len(c["children"])) for c in mail["params"]["classes"]]

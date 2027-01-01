@@ -13,11 +13,16 @@ from app.models.communication import (
 )
 from app.models.community import (
     AbsenceReport,
+    ChecklistItem,
+    ChecklistTick,
     EnrollmentChange,
     EventSheet,
+    FollowUpDone,
     FollowUpSettings,
     HomeworkDone,
     PaymentNotice,
+    PortalSettings,
+    PortalVisit,
     SchoolEvent,
     SheetItem,
     SheetSignup,
@@ -79,6 +84,11 @@ assistant_questions_t = AssistantQuestion.__table__
 absence_reports_t = AbsenceReport.__table__
 enrollment_changes_t = EnrollmentChange.__table__
 follow_up_settings_t = FollowUpSettings.__table__
+follow_ups_done_t = FollowUpDone.__table__
+portal_settings_t = PortalSettings.__table__
+portal_visits_t = PortalVisit.__table__
+checklist_items_t = ChecklistItem.__table__
+checklist_ticks_t = ChecklistTick.__table__
 homework_done_t = HomeworkDone.__table__
 payment_notices_t = PaymentNotice.__table__
 school_events_t = SchoolEvent.__table__
@@ -95,6 +105,8 @@ __all__ = [
     "AssistantQuestion",
     "AttendanceRecord",
     "AuditEvent",
+    "ChecklistItem",
+    "ChecklistTick",
     "ClassSkill",
     "EmailChange",
     "EmailCode",
@@ -102,6 +114,7 @@ __all__ = [
     "EnrollmentChange",
     "EventSheet",
     "FamilyPlan",
+    "FollowUpDone",
     "FollowUpSettings",
     "HomeworkDone",
     "MessageThread",
@@ -110,6 +123,8 @@ __all__ = [
     "Payment",
     "PaymentNotice",
     "PointRedemption",
+    "PortalSettings",
+    "PortalVisit",
     "ReminderSent",
     "SchoolAnswer",
     "SchoolClass",
@@ -142,6 +157,8 @@ __all__ = [
     "attendance_t",
     "audit_t",
     "charges_t",
+    "checklist_items_t",
+    "checklist_ticks_t",
     "classes_t",
     "comments_t",
     "email_changes_t",
@@ -152,12 +169,15 @@ __all__ = [
     "family_parents_t",
     "family_plans_t",
     "follow_up_settings_t",
+    "follow_ups_done_t",
     "homework_done_t",
     "messages_t",
     "newsletters_t",
     "outbox_t",
     "payment_notices_t",
     "payments_t",
+    "portal_settings_t",
+    "portal_visits_t",
     "receipt_addresses_t",
     "redemptions_t",
     "reminders_sent_t",

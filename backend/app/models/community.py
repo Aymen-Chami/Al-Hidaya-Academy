@@ -168,6 +168,59 @@ class FollowUpSettings(Base):
     __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
 
 
+class FollowUpDone(Base):
+    """Someone talked with this child's family. The child leaves the follow-up list until they're absent
+    again after `day`."""
+
+    __tablename__ = "follow_ups_done"
+
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date]
+    note: Mapped[str | None] = mapped_column(String(300))
+    done_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    done_at: Mapped[datetime]
+
+
+class PortalVisit(Base):
+    """One row per person and day they opened the portal."""
+
+    __tablename__ = "portal_visits"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    visits: Mapped[int]
+    last_at: Mapped[datetime]
+
+
+class PortalSettings(Base):
+    """One row (id 1): after how many days away parents get a friendly email. No row or no days = none."""
+
+    __tablename__ = "portal_settings"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    miss_you_days: Mapped[int | None]
+
+    __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
+
+
+class ChecklistItem(Base):
+    """Something the Principal wants every teacher to do after class, besides what the app can see itself."""
+
+    __tablename__ = "checklist_items"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    since: Mapped[date]  # not expected on earlier days
+
+
+class ChecklistTick(Base):
+    __tablename__ = "checklist_ticks"
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("checklist_items.id", ondelete="CASCADE"), primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+
+
 class EnrollmentChange(Base):
     """A child started or stopped being in the school (approved in any class). Kept after the child is
     deleted, so it has no link to them. `counted` is false for the starting list and the yearly reset."""

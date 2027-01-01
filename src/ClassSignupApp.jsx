@@ -141,6 +141,16 @@ function AppShell() {
     reloadAlerts();
   }, [reloadPending, reloadAlerts]);
 
+  // For the Principal's "Portal use": opening the app, or coming back to it, is a visit.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return undefined;
+    const visit = () => document.hidden || alertsApi.visit().catch(() => {}); // never in the way
+    visit();
+    document.addEventListener("visibilitychange", visit);
+    return () => document.removeEventListener("visibilitychange", visit);
+  }, [userId]);
+
   // Logged-in users start on their own Home, and don't need the login/sign-up screens.
   const goHome = !!user && (config.guest || route === "");
   useEffect(() => {

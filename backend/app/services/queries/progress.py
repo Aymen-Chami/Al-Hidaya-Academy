@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
+from app.core.school_year import school_year_of
 from app.models import (
     attendance_t,
     classes_t,
@@ -18,7 +19,7 @@ from app.models import (
     students_t,
     users_t,
 )
-from app.models.enums import ACTIVE_STATUSES, FAMILY_ATTENDANCE_STATUSES, AttendanceStatus
+from app.models.enums import ACTIVE_STATUSES, FAMILY_ATTENDANCE_STATUSES, GROWTH, AttendanceStatus
 from app.models.user import teacher_label
 from app.services.engine.progress import STARS_PER_POINT, points_of
 
@@ -54,6 +55,10 @@ async def class_progress(session: AsyncSession, class_id: int, *, teacher_id: in
         return dict((await session.execute(stmt.group_by(table.c.student_id))).all())
 
     stars, used = await totals(stars_t, stars_t.c.stars), await totals(redemptions_t, redemptions_t.c.points)
+    this_week = select(stars_t.c.student_id, func.sum(stars_t.c.stars)).where(
+        stars_t.c.student_id.in_(ids), stars_t.c.class_id == class_id, stars_t.c.created_at >= week_start()
+    )
+    week = dict((await session.execute(this_week.group_by(stars_t.c.student_id))).all())
     latest = (
         select(skill_entries_t.c.student_id, skill_entries_t.c.skill_id, skill_entries_t.c.level)
         .distinct(skill_entries_t.c.student_id, skill_entries_t.c.skill_id)
@@ -72,11 +77,65 @@ async def class_progress(session: AsyncSession, class_id: int, *, teacher_id: in
                 "first_name": r.first_name,
                 "last_name": r.last_name,
                 "stars": stars.get(r.id, 0),
+                "stars_week": week.get(r.id, 0),
                 "points_left": stars.get(r.id, 0) // STARS_PER_POINT - used.get(r.id, 0),
                 "levels": levels.get(r.id, []),
             }
             for r in rows
         ],
+    }
+
+
+def sunday_of(day: date) -> date:
+    return day - timedelta(days=(day.weekday() + 1) % 7)
+
+
+def week_start() -> datetime:
+    """The latest Sunday, when the school's week begins."""
+    return datetime.combine(sunday_of(clock.school_today()), time.min, clock.school_now().tzinfo)
+
+
+async def _growth(session: AsyncSession, student_id: int, start: date, end: date, mine: list) -> dict:
+    """The child's stars per value: this week, in the report's dates, and this school year."""
+    zone, today = clock.school_now().tzinfo, clock.school_today()
+    year, this_week = school_year_of(today), sunday_of(today)
+    stmt = (
+        select(stars_t.c.stars, stars_t.c.reason, stars_t.c.created_at)
+        .outerjoin(classes_t, classes_t.c.id == stars_t.c.class_id)
+        .where(stars_t.c.student_id == student_id, *mine)
+    )
+    rows = [(r.stars, r.reason, r.created_at.astimezone(zone).date()) for r in await session.execute(stmt)]
+
+    def total(keep, reason=None) -> int:
+        return sum(n for n, why, day in rows if keep(day) and (reason is None or why == reason))
+
+    def in_week(day: date) -> bool:
+        return this_week <= day <= today
+
+    def in_range(day: date) -> bool:
+        return start <= day <= end
+
+    def in_year(day: date) -> bool:
+        return year.start <= day <= year.end
+
+    given = [(sunday_of(day), n) for n, _, day in rows if in_year(day)]
+    weeks, so_far = [], 0
+    if given:
+        sunday = min(s for s, _ in given)
+        while sunday <= this_week:
+            stars = sum(n for s, n in given if s == sunday)
+            so_far += stars
+            weeks.append({"sunday": sunday, "stars": stars, "total": so_far})
+            sunday += timedelta(days=7)
+    return {
+        "week": total(in_week),
+        "year": total(in_year),
+        "values": [
+            {"value": v, "week": total(in_week, v), "stars": total(in_range, v), "year": total(in_year, v)}
+            for v in GROWTH
+        ],
+        "other": sum(n for n, why, day in rows if in_range(day) and why not in GROWTH),
+        "weeks": weeks,
     }
 
 
@@ -230,6 +289,7 @@ async def student_report(
         "end": end,
         "attendance": _attendance(overall),
         "classes": classes,
+        "growth": await _growth(session, sid, start, end, mine),
         "points": await points_of(session, sid),
         "stars_in_range": sum(s["stars"] for s in stars),
         "stars": stars,

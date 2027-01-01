@@ -1,4 +1,5 @@
-"""The weekly newsletter: what each class covered on Sunday. Teachers write it by Tuesday."""
+"""The weekly newsletter: what each class covered on Sunday. Teachers write it by the end of
+Monday, and families get it on Tuesday morning."""
 
 from datetime import date, timedelta
 
@@ -12,10 +13,10 @@ from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES
 from app.models.user import teacher_label
 from app.services.engine.progress import require_teaching
 from app.services.engine.tx import Actor, EngineTx, first_time
+from app.services.queries.community import PUBLISH_HOUR
 from app.services.queries.newsletter import newsletter_status
 
-TUESDAY = 1
-REMIND_FROM_HOUR = 9
+MONDAY, TUESDAY, WEDNESDAY = range(3)
 
 
 def last_sunday(today: date) -> date:
@@ -40,10 +41,10 @@ async def save_newsletter(
 
 
 async def remind_teachers(tx: EngineTx) -> int:
-    """On Tuesday morning, one email to each teacher who still owes a newsletter for last Sunday.
-    Runs through Wednesday in case the server was down; nobody gets it twice."""
+    """On Monday morning, one email to each teacher who still owes a newsletter for last Sunday.
+    It can still go out on Tuesday before families get theirs, in case the server was down; nobody gets it twice."""
     now = clock.school_now()
-    if now.weekday() not in (TUESDAY, TUESDAY + 1) or (now.weekday() == TUESDAY and now.hour < REMIND_FROM_HOUR):
+    if (now.weekday(), now.hour >= PUBLISH_HOUR) not in ((MONDAY, True), (TUESDAY, False)):
         return 0
     sunday = last_sunday(now.date())
     missing: dict[int, list[str]] = {}
@@ -70,12 +71,12 @@ async def remind_teachers(tx: EngineTx) -> int:
 
 
 async def email_newsletters(tx: EngineTx) -> int:
-    """On Wednesday morning, one email per family with what was covered on Sunday in the periods their own
+    """On Tuesday morning, one email per family with what was covered on Sunday in the periods their own
     children attend, naming the child under each.
 
-    Newsletters written later are in the app only. Runs through Thursday after downtime."""
+    Newsletters written later are in the app only. Runs through Wednesday after downtime."""
     now = clock.school_now()
-    if now.weekday() not in (TUESDAY + 1, TUESDAY + 2) or now.hour < REMIND_FROM_HOUR:
+    if now.weekday() not in (TUESDAY, WEDNESDAY) or now.hour < PUBLISH_HOUR:
         return 0
     sunday = last_sunday(now.date())
     teacher = users_t.alias("teacher")

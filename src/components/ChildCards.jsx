@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { CalendarX, ChevronRight, Star, X } from "lucide-react";
 import { AttendancePill, Pill } from "./ui";
+import { ValueBadges } from "./Values";
 import { LEVELS, formatDay, fullName, plural } from "../lib/domain";
 
 const COLORS = 4; // see .kid-card in screens.css
@@ -62,7 +63,8 @@ function ChildCard({ student: s, color, latest, report, homework, navigate }) {
           <dt>Stars</dt>
           <dd className="kid-card__stars">
             <Star size={18} aria-hidden="true" />
-            {report ? report.points.stars : "–"}
+            {report ? report.growth.year : "–"}
+            {report?.growth.week > 0 && <span className="kid-card__new">+{report.growth.week} this week</span>}
           </dd>
         </div>
         <div>
@@ -74,6 +76,7 @@ function ChildCard({ student: s, color, latest, report, homework, navigate }) {
           <dd>{!homework?.length ? "–" : left > 0 ? `${left} to do` : "Done"}</dd>
         </div>
       </dl>
+      {report?.growth.year > 0 && <ValueBadges values={report.growth.values} compact />}
       {(latest || skill || (pending > 0 && classes.length > 0)) && (
         <p className="kid-card__line">
           {latest && (

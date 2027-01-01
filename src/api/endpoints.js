@@ -100,7 +100,7 @@ export const adminApi = {
 };
 
 // Badge counts for the menu: { messages, payments, newsletters }.
-export const alertsApi = { mine: () => request("/me/alerts") };
+export const alertsApi = { mine: () => request("/me/alerts"), visit: () => post("/me/visit") };
 
 // Families see their own charges and receipts; everything else here is Principal only. Amounts are in cents.
 export const tuitionApi = {
@@ -137,6 +137,8 @@ export const progressApi = {
   setLevel: (skillId, student_id, level, note) => post(`/progress/skills/${skillId}/levels`, { student_id, level, note: note || null }),
   comment: (classId, studentId, body) => post(`/progress/classes/${classId}/students/${studentId}/comments`, { body }),
   giveStars: (classId, studentId, stars, reason) => post(`/progress/classes/${classId}/students/${studentId}/stars`, { stars, reason }),
+  // The same stars to several students. Returns an id per student, to take them back.
+  giveClassStars: (classId, studentIds, stars, reason) => post(`/progress/classes/${classId}/stars`, { student_ids: studentIds, stars, reason }),
   redeem: (classId, studentId, points, prize) => post(`/progress/classes/${classId}/students/${studentId}/redemptions`, { points, prize }),
   undo: (kind, id) => del(`/progress/entries/${kind}/${id}`),
   report: (studentId, start, end) => request(`/students/${studentId}/report`, { query: { start, end } }),
@@ -206,7 +208,19 @@ export const schoolInfoApi = {
 };
 
 // Totals for the charts on the staff Home page.
-export const insightsApi = { get: () => request("/admin/insights") };
+export const insightsApi = {
+  get: () => request("/admin/insights"),
+  followedUp: (studentId, note) => put(`/admin/follow-ups/${studentId}`, { note }),
+  reopen: (studentId) => del(`/admin/follow-ups/${studentId}`),
+};
+
+export const checklistApi = {
+  mine: () => request("/me/checklist"),
+  tick: (id, day, done) => put(`/me/checklist/${id}`, { day, done }),
+  items: () => request("/admin/checklist-items"), // the Principal's own lines
+  addItem: (name) => post("/admin/checklist-items", { name }),
+  removeItem: (id) => del(`/admin/checklist-items/${id}`),
+};
 
 export const absencesApi = {
   mine: () => request("/me/absences"),
@@ -258,6 +272,8 @@ export const reportsApi = {
   analytics: () => request("/admin/analytics"),
   reportCards: (quarter) => request("/admin/report-cards", { query: { quarter } }),
   pdf: () => downloadFile("/admin/reports.pdf", undefined, "school-report.pdf"),
+  portalUse: () => request("/admin/portal-use"), // the Principal
+  savePortalUse: (missYouDays) => put("/admin/portal-use", { miss_you_days: missYouDays }),
   followUp: () => request("/admin/follow-up-settings"),
   saveFollowUp: (fields) => put("/admin/follow-up-settings", fields),
 };

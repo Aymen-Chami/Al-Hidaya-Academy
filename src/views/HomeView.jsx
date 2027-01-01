@@ -5,6 +5,7 @@ import { BookOpen, CalendarCheck, ChevronRight, CircleCheck, ClipboardCheck, Clo
 import { plainText } from "../lib/richText";
 import { absencesApi, announcementsApi, attendanceApi, calendarApi, childrenAdminApi, eventsApi, familyApi, homeworkApi, messagesApi, safetyApi, tuitionApi } from "../api/endpoints";
 import { isAdmin, isPrincipal, isTeacher, useAuth } from "../auth/context";
+import AfterClass from "../components/AfterClass";
 import ChildCards, { Celebration } from "../components/ChildCards";
 import Insights from "../components/Insights";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
@@ -169,7 +170,7 @@ function NextDates({ navigate }) {
 
 // ---------------------------------------------------------------- Management and Principal
 
-function AdminHome({ user, navigate, alerts }) {
+function AdminHome({ user, navigate, alerts, notify }) {
   const principal = isPrincipal(user);
   const day = lastSunday();
   const classes = useClassesOn(day);
@@ -191,7 +192,8 @@ function AdminHome({ user, navigate, alerts }) {
     <div className="home-grid">
       <Tasks tasks={tasks} ready={ready} navigate={navigate} />
       <SundayAttendance classes={classes} day={day} navigate={navigate} />
-      <Insights />
+      <AfterClass navigate={navigate} notify={notify} />
+      <Insights notify={notify} />
       <ComingAbsences />
       <LatestAnnouncement navigate={navigate} />
       <section className="panel" aria-labelledby="shortcuts-title">
@@ -274,14 +276,14 @@ function SundayAttendance({ classes, day, navigate }) {
 
 // ---------------------------------------------------------------- Teacher
 
-function TeacherHome({ navigate, alerts }) {
+function TeacherHome({ navigate, alerts, notify }) {
   const day = lastSunday();
   const classes = useClassesOn(day);
   const off = useDayOff(day);
   if (classes.loading) return <LoadingState label="Loading your classes…" />;
   if (!classes.data) return <ErrorState error={classes.error} onRetry={classes.reload} />;
   const tasks = [
-    { show: alerts.newsletters > 0, icon: Newspaper, text: `${plural(alerts.newsletters ?? 0, "newsletter")} to write`, detail: "Families get it by email on Wednesday morning.", to: "newsletter" },
+    { show: alerts.newsletters > 0, icon: Newspaper, text: `${plural(alerts.newsletters ?? 0, "newsletter")} to write`, detail: "Families get it by email on Tuesday morning.", to: "newsletter" },
     unreadTask(alerts),
   ];
   return (
@@ -333,6 +335,7 @@ function TeacherHome({ navigate, alerts }) {
           </>
         )}
       </section>
+      <AfterClass navigate={navigate} notify={notify} />
       <Tasks tasks={tasks} ready={alerts.messages !== undefined} navigate={navigate} />
       <ComingAbsences />
       <NextDates navigate={navigate} />

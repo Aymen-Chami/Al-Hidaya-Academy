@@ -5,15 +5,16 @@ import { CalendarX, ChevronLeft, ChevronRight, Download, Gift, Plus, Star, Trend
 import { attendanceApi, progressApi } from "../api/endpoints";
 import StudentMatches from "../components/StudentMatches";
 import StudentReport, { LevelMeter } from "../components/StudentReport";
-import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented } from "../components/ui";
+import { StarBoard, ValuePicker } from "../components/Values";
+import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { LEVELS, STAR_REASONS, fullName, matchStudents, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
+import { LEVELS, fullName, matchStudents, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
 
 const fetchClasses = () => attendanceApi.classes();
 
-export default function ProgressView({ notify }) {
+export default function ProgressView({ notify, params }) {
   const classes = useResource(fetchClasses, { interval: 0 });
-  const [picked, setPicked] = useState(null);
+  const [picked, setPicked] = useState(() => Number(params?.get("class")) || null);
   const [query, setQuery] = useState("");
   const [student, setStudent] = useState(null); // found by name: opened right away
   const [reportOf, setReportOf] = useState(null); // the student whose report card is open
@@ -99,6 +100,7 @@ function ClassSheet({ classId, notify, student: found }) {
 
   return (
     <>
+      {students.length > 0 && <StarBoard {...{ classId, students, notify }} reload={sheet.reload} />}
       <Skills {...{ classId, skills, notify }} reload={sheet.reload} />
       {students.length > 0 && <AllReports classId={classId} notify={notify} />}
       {students.length === 0 ? (
@@ -113,7 +115,7 @@ function ClassSheet({ classId, notify, student: found }) {
                 <span className="attendance-class__text">
                   <span className="attendance-class__name">{fullName(s)}</span>
                   <span className="attendance-class__teacher">
-                    {plural(s.stars, "star")} · {plural(s.points_left, "point")} left
+                    {[s.stars_week > 0 && `${plural(s.stars_week, "star")} this week`, `${s.stars} in total`, `${plural(s.points_left, "point")} left`].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <ChevronRight size={18} aria-hidden="true" />
@@ -202,7 +204,7 @@ function StudentPanel({ classId, skills, student: s, notify, reload, onBack }) {
   const { run, busy } = useAction(notify);
   const [version, setVersion] = useState(0);
   const [stars, setStars] = useState(0);
-  const [reason, setReason] = useState("behavior");
+  const [reason, setReason] = useState(null);
   const [comment, setComment] = useState("");
   const [prize, setPrize] = useState("");
   const [points, setPoints] = useState("1");
@@ -238,8 +240,8 @@ function StudentPanel({ classId, skills, student: s, notify, reload, onBack }) {
               </button>
             ))}
           </div>
-          <Segmented label="Reason" value={reason} onChange={setReason} options={Object.entries(STAR_REASONS).map(([value, label]) => ({ value, label }))} />
-          <ActionButton type="submit" className="btn btn--primary" busy={busy === "stars"} disabled={!stars}>
+          <ValuePicker value={reason} onChange={setReason} />
+          <ActionButton type="submit" className="btn btn--primary" busy={busy === "stars"} disabled={!stars || !reason}>
             Give stars
           </ActionButton>
         </form>

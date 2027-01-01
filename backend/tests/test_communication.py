@@ -100,7 +100,7 @@ async def mark(app, teacher, cls, kid, status="on_time"):
         assert (await c.put(f"{V1}/attendance/classes/{cls}/days/{SUNDAY}", json=body)).status_code == 204
 
 
-async def test_newsletter_reminder_goes_once_on_tuesday_to_those_who_owe_one(app, at):
+async def test_newsletter_reminder_goes_once_on_monday_to_those_who_owe_one(app, at):
     teacher, cls, fam, kid = await taught_family()
     done, done_cls, _, done_kid = await taught_family()
     await mark(app, teacher, cls, kid)
@@ -110,7 +110,7 @@ async def test_newsletter_reminder_goes_once_on_tuesday_to_those_who_owe_one(app
         assert r.status_code == 204
 
     sent = []
-    for day, hour in ((5, 17), (6, 15), (6, 17), (6, 20), (7, 17), (8, 17)):
+    for day, hour in ((4, 20), (5, 15), (5, 17), (5, 20), (6, 15), (6, 17)):
         at(day, hour)
         await run_scheduled()
         sent.append(len(await f.outbox("newsletter_reminder")))
@@ -125,15 +125,17 @@ async def test_newsletter_reminder_goes_once_on_tuesday_to_those_who_owe_one(app
         assert r.json()["error"]["code"] == "INVALID_WEEK"
     async with await f.login(app, fam) as c:
         assert [n["covered"] for n in (await c.get(f"{V1}/me/newsletters")).json()] == ["Arabic letters"]
+        at(6, 15)  # parents see it from Tuesday at 9 am, with the email
+        assert (await c.get(f"{V1}/me/newsletters")).json() == (await c.get(f"{V1}/me/homework")).json() == []
 
 
 async def test_no_newsletter_reminder_when_school_was_closed(app, at):
     teacher, cls, _, kid = await taught_family()
-    at(6)
+    at(5)
     await run_scheduled()  # nobody took attendance
     at(4)
     await mark(app, teacher, cls, kid, "other")
-    at(6)
+    at(5)
     await run_scheduled()
     assert await f.outbox("newsletter_reminder") == []
 

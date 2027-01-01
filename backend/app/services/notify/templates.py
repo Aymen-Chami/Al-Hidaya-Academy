@@ -237,13 +237,47 @@ def _new_message(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _after_class(p: dict[str, Any]) -> tuple[str, str]:
+    base = f"{get_settings().app_base_url}/#"
+    parts = [f"Assalamu alaikum {p['first_name']},", f"Thank you for teaching today, {p['day']}."]
+    if p["hours"]:
+        parts.append(f"Please record your hours while you remember them: {base}/my-hours")
+    if p["left"]:
+        items = "\n".join(f"- {x}" for x in p["left"])
+        parts.append(f"{'Also still' if p['hours'] else 'Still'} on your list:\n{items}")
+        parts.append("The newsletter is due by the end of Monday. Families get it on Tuesday morning.")
+    subject = "Record your hours for today" if p["hours"] else "After class: what's left"
+    return subject, "\n\n".join(parts) + SIGNATURE
+
+
+def _miss_you(p: dict[str, Any]) -> tuple[str, str]:
+    stars = "\n".join(f"- {s['child']}: {s['stars']} {'star' if s['stars'] == 1 else 'stars'}" for s in p["stars"])
+    if p["visited"]:
+        hello = "It has been a while since we saw you on the school portal, and we miss you!"
+        earned = "Look what was earned since your last visit:"
+    else:
+        hello = "We haven't seen you on the school portal yet, and we would love to have you with us!"
+        earned = "Look what was earned in class:"
+    parts = [f"Assalamu alaikum {p['first_name']},", hello]
+    if stars:
+        parts.append(f"{earned}\n{stars}")
+    parts.append(
+        "You can also see attendance, homework, the weekly newsletter and messages from the teachers. "
+        f"A quick look means a lot to the children: {get_settings().app_base_url}/#/home"
+    )
+    parts.append("If you need any help with your account, please talk to us on Sunday. We're happy to help.")
+    return "We miss you at Al Hidayah Academy" if p["visited"] else "Come and see your child's progress", "\n\n".join(
+        parts
+    ) + SIGNATURE
+
+
 def _newsletter_reminder(p: dict[str, Any]) -> tuple[str, str]:
     classes = "\n".join(f"- {name}" for name in p["classes"])
     return (
-        f"Newsletter needed: Sunday, {p['sunday']}",
+        f"Newsletter due today: Sunday, {p['sunday']}",
         f"Assalamu alaikum {p['first_name']},\n\n"
         f"Families are waiting to hear what your class covered on Sunday, {p['sunday']}. "
-        f"We don't have the newsletter yet for:\n{classes}\n\n"
+        f"It goes to them tomorrow morning, and we don't have it yet for:\n{classes}\n\n"
         f"It only takes a minute: {get_settings().app_base_url}/#/newsletter" + SIGNATURE,
     )
 
@@ -272,6 +306,8 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "pay_entered": _pay_entered,
     "new_message": _new_message,
     "newsletter_reminder": _newsletter_reminder,
+    "after_class": _after_class,
+    "miss_you": _miss_you,
 }
 
 

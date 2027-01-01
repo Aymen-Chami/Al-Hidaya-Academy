@@ -16,7 +16,9 @@ from app.models.enums import ADMIN_ROLES
 from app.schemas.communication import CreatedOut
 from app.schemas.progress import (
     ClassProgressOut,
+    ClassStarsIn,
     CommentIn,
+    GivenOut,
     LevelIn,
     RedeemIn,
     SkillIn,
@@ -64,6 +66,14 @@ async def set_level(skill_id: int, body: LevelIn, user: CanTeachUser) -> Created
         return CreatedOut(
             id=await engine.set_level(tx, actor(user), skill_id, body.student_id, body.level, body.note or None)
         )
+
+
+@router.post("/progress/classes/{class_id}/stars", status_code=status.HTTP_201_CREATED)
+async def give_class_stars(class_id: int, body: ClassStarsIn, user: CanTeachUser) -> GivenOut:
+    """Stars for one value to one or more children at once."""
+    async with engine_tx() as tx:
+        ids = await engine.give_class_stars(tx, actor(user), class_id, body.student_ids, body.stars, body.reason)
+        return GivenOut(ids=ids)
 
 
 @router.post(IN_CLASS + "/comments", status_code=status.HTTP_201_CREATED)

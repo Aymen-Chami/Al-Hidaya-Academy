@@ -14,21 +14,21 @@ from app.models import (
     enrollment_changes_t,
     enrollments_t,
     follow_up_settings_t,
+    follow_ups_done_t,
     safety_t,
     students_t,
     users_t,
 )
 from app.models.enums import ACTIVE_STATUSES, AttendanceStatus
-from app.services.queries import messages, tuition
+from app.services.queries import tuition
 from app.services.queries.common import seat_counts, teacher_ref, waitlist_counts
-from app.services.queries.newsletter import newsletter_status
 
 COUNTED = (AttendanceStatus.ON_TIME, AttendanceStatus.TARDY, AttendanceStatus.ABSENT)
 CAME = (AttendanceStatus.ON_TIME, AttendanceStatus.TARDY)
 MIN_DAYS_FOR_RATE = 3  # one absence in one Sunday isn't a pattern
 USUAL_DAYS = 8
 RECENT_DAYS = 4
-NEWSLETTER_GRACE = timedelta(days=3)  # written by Wednesday
+SHOW_DONE = timedelta(days=30)
 LATE_AFTER = timedelta(days=30)
 
 
@@ -81,7 +81,9 @@ async def _days_by_child(session: AsyncSession) -> dict[int, dict[date, bool]]:
 
 
 async def follow_up(session: AsyncSession) -> list[dict]:
-    """Children who missed several school days in a row, or whose attendance this quarter is low."""
+    """Children who missed several school days in a row, or whose attendance this quarter is low, without
+    those already followed up who haven't been absent since."""
+    done = dict((await session.execute(select(follow_ups_done_t.c.student_id, follow_ups_done_t.c.day))).tuples().all())
     s = await follow_up_settings(session)
     children, days = await _children(session), await _days_by_child(session)
     quarter = quarter_of(clock.school_today()).start
@@ -94,9 +96,29 @@ async def follow_up(session: AsyncSession) -> list[dict]:
             streak += 1
         recent = [came for day, came in days[sid].items() if day >= quarter]
         rate = round(100 * sum(recent) / len(recent)) if len(recent) >= MIN_DAYS_FOR_RATE else None
+        last_absence = next((day for day, came in reversed(days[sid].items()) if not came), None)
+        if sid in done and (last_absence is None or last_absence <= done[sid]):
+            continue  # someone talked with the family, and nothing new has happened since
         if streak >= s["absences_in_row"] or (rate is not None and rate < s["low_rate_percent"]):
             out.append({**child, "absences_in_row": streak, "rate": rate})
     return sorted(out, key=lambda c: (-c["absences_in_row"], c["rate"] if c["rate"] is not None else 100))
+
+
+async def followed_up(session: AsyncSession) -> list[dict]:
+    """Follow-ups finished in the last weeks, newest first."""
+    d, u = follow_ups_done_t.c, users_t.c
+    stmt = (
+        select(d.student_id, d.note, d.done_at, students_t.c.first_name, students_t.c.last_name)
+        .add_columns(u.first_name.label("by_first"), u.last_name.label("by_last"))
+        .join(students_t, students_t.c.id == d.student_id)
+        .outerjoin(users_t, u.id == d.done_by)
+        .where(d.done_at >= clock.utcnow() - SHOW_DONE)
+        .order_by(d.done_at.desc())
+    )
+    return [
+        {**r, "by": f"{r['by_first']} {r['by_last']}" if r["by_first"] else None}
+        for r in (await session.execute(stmt)).mappings()
+    ]
 
 
 async def latest_day(session: AsyncSession) -> dict | None:
@@ -193,51 +215,6 @@ async def late_arrivals(session: AsyncSession) -> list[dict]:
     )
     rows = [{**r, "teacher": _label(r)} for r in (await session.execute(stmt)).mappings()]
     return sorted(rows, key=lambda r: -r["tardy"] / r["marks"])
-
-
-async def teacher_work(session: AsyncSession) -> list[dict]:
-    """The last school days: attendance taken, newsletters written, and parents answered."""
-    today = clock.school_today()
-    open_days = (
-        select(attendance_t.c.day)
-        .where(attendance_t.c.status.in_(COUNTED), attendance_t.c.day <= today)
-        .group_by(attendance_t.c.day)
-        .order_by(attendance_t.c.day.desc())
-        .limit(RECENT_DAYS)
-    )
-    days = (await session.execute(open_days)).scalars().all()
-    marked = await session.execute(
-        select(attendance_t.c.class_id, attendance_t.c.day).where(attendance_t.c.day.in_(days)).distinct()
-    )
-    taken = {(r.class_id, r.day) for r in marked}
-    work: dict[int, dict] = {}
-    for c in await seats(session):
-        if c["teacher_id"] and c["students"]:
-            w = work.setdefault(c["teacher_id"], {"id": c["teacher_id"], "name": c["teacher"], "classes": []})
-            w["classes"].append(c["id"])
-    news: dict[int, list[bool]] = defaultdict(list)  # class -> written?, for the days it was due
-    for day in days:
-        if day <= today - NEWSLETTER_GRACE:
-            for n in await newsletter_status(session, day, teacher_id=None):
-                if n["covered"] is not None or n["missing"]:
-                    news[n["id"]].append(n["covered"] is not None)
-    replies = {t["id"]: t for t in (await messages.oversight(session))["teachers"]}
-    out = []
-    for w in work.values():
-        written = [x for c in w["classes"] for x in news[c]]
-        out.append(
-            {
-                "id": w["id"],
-                "name": w["name"],
-                "attendance_done": sum((c, d) in taken for c in w["classes"] for d in days),
-                "attendance_due": len(w["classes"]) * len(days),
-                "newsletters_done": sum(written),
-                "newsletters_due": len(written),
-                "typical_hours": replies.get(w["id"], {}).get("typical_hours"),
-                "waiting": replies.get(w["id"], {}).get("waiting", 0),
-            }
-        )
-    return sorted(out, key=lambda t: t["name"].lower())  # by name: this isn't a ranking
 
 
 async def enrollment_by_month(session: AsyncSession) -> list[dict]:
