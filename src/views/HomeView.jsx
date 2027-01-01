@@ -10,6 +10,7 @@ import ChildCards, { Celebration } from "../components/ChildCards";
 import Insights from "../components/Insights";
 import { MyRating } from "../components/TeacherRating";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
+import WeekAtHome, { TeacherValue } from "../components/WeekAtHome";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
 import { useDayOff } from "../lib/daysOff";
@@ -338,6 +339,7 @@ function TeacherHome({ navigate, alerts, notify }) {
       </section>
       <AfterClass navigate={navigate} notify={notify} />
       <Tasks tasks={tasks} ready={alerts.messages !== undefined} navigate={navigate} />
+      <TeacherValue />
       <MyRating />
       <ComingAbsences />
       <NextDates navigate={navigate} />
@@ -399,9 +401,11 @@ function FamilyHome({ students, navigate, alerts, notify }) {
   return (
     <div className="home-grid">
       <Celebration students={students} reports={reports.data} navigate={navigate} />
-      <div className="home-grid__wide">
-        <Tasks title="To do" tasks={tasks} ready={ready} failed={payments.error || unsafe.error} navigate={navigate} />
-      </div>
+      <WeekAtHome homework={homework.data} notify={notify} onStar={reports.reload}>
+        <div className="home-grid__wide">
+          <Tasks title="To do" tasks={tasks} ready={ready} failed={payments.error || unsafe.error} navigate={navigate} />
+        </div>
+      </WeekAtHome>
       <ChildCards students={students} attendance={attendance.data} reports={reports.data} homework={homework.data} navigate={navigate} />
       <Homework students={students} list={homework} notify={notify} />
       <HelpWanted navigate={navigate} />

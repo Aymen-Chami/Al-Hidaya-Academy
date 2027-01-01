@@ -79,7 +79,7 @@ async def test_stars_per_value_this_week_and_this_year(app, frozen_clock):
         got = (await report(c, kid))["growth"]
         assert (got["week"], got["year"], got["other"]) == (4, 11, 5)
         assert [v["value"][0] for v in got["values"]] == list("grrepb")
-        assert got["values"][0] == {"value": "grace", "week": 1, "stars": 3, "year": 3}
+        assert got["values"][0] == {"value": "grace", "home": 0, "week": 1, "stars": 3, "year": 3}
         assert [(w["sunday"][5:], w["stars"], w["total"]) for w in got["weeks"]] == [
             ("10-04", 2, 2),
             ("10-11", 5, 7),

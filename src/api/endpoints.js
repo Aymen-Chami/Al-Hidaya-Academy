@@ -215,6 +215,16 @@ export const insightsApi = {
   reopen: (studentId) => del(`/admin/follow-ups/${studentId}`),
 };
 
+// The week at home for parents, and the value of the week.
+export const weekApi = {
+  mine: () => request("/me/week"),
+  homeStar: (studentId, value, given) => put(`/me/home-stars/${studentId}/${value}`, { given }),
+  thank: (teacherId) => put(`/me/thanks/${teacherId}`, {}),
+  thanks: () => request("/me/thanks"), // teachers: who thanked them
+  values: () => request("/value-weeks"), // this week and the next ones
+  setValue: (sunday, fields) => put(`/value-weeks/${sunday}`, fields),
+};
+
 export const checklistApi = {
   mine: () => request("/me/checklist"),
   rating: () => request("/me/rating"), // their own only

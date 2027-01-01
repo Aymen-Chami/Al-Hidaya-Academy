@@ -19,6 +19,7 @@ from app.api.routes import (
     community,
     family,
     health,
+    home,
     progress,
     reports,
     school,
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
         progress,
         communication,
         community,
+        home,
         reports,
         school,
     ):

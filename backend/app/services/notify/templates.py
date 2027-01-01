@@ -150,10 +150,17 @@ def _weekly_newsletter(p: dict[str, Any]) -> tuple[str, str]:
         by = f" ({c['teacher']})" if c["teacher"] else ""
         who = ", ".join(c["children"])
         parts.append(f"{c['period']}: {c['name']}{by}\nFor {who}\n{c['covered']}{practice}")
+    at_home = ""
+    if p.get("value"):  # emails queued by an older version don't have it
+        at_home = (
+            f"\n\nOur value this week: {p['value']}\nOn your Home page there's a question to ask your child and "
+            f"something small to try together: {get_settings().app_base_url}/#/home"
+        )
     return (
         f"This week at Sunday School: {p['sunday']}",
         f"Assalamu alaikum {p['first_name']},\n\nHere's what your children covered on Sunday, {p['sunday']}.\n\n"
         + "\n\n".join(parts)
+        + at_home
         + SIGNATURE,
     )
 

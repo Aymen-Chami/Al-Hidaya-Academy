@@ -4399,3 +4399,146 @@ button.glance__card:hover,
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* ---------- the week at home ---------- */
+
+.week-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.week-value > img {
+  width: 120px;
+  flex-shrink: 0;
+}
+
+.week-value__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.week-value__eyebrow {
+  color: var(--color-accent-strong);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.week-value__thanks {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.week-value__thanks svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+  color: var(--color-pink-strong);
+}
+
+.streak {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  max-width: 190px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  text-align: center;
+}
+
+.streak svg {
+  color: var(--color-ink-subtle);
+}
+
+.streak span {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+.streak.is-on {
+  background: var(--color-gold-soft);
+}
+
+.streak.is-on svg {
+  color: var(--color-gold);
+  fill: var(--color-gold-fill);
+}
+
+.child-week {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.child-week > .muted:first-of-type {
+  margin-top: calc(-1 * var(--space-3));
+}
+
+.child-week__stars {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.child-week__stars svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--color-gold-fill);
+  fill: currentColor;
+}
+
+.child-week__ask {
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+}
+
+.child-week__home {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.home-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.badges__home {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 600px) {
+  .week-value {
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+
+  .week-value > img {
+    width: 84px;
+  }
+
+  .week-value__text {
+    flex-basis: 180px;
+  }
+
+  .streak {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}

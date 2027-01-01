@@ -58,9 +58,12 @@ def _a_value(reason: StarReason) -> StarReason:
     return reason
 
 
+GrowthValue = Annotated[StarReason, AfterValidator(_a_value)]
+
+
 class StarsIn(Schema):
     stars: Annotated[int, Field(ge=1, le=5)]
-    reason: Annotated[StarReason, AfterValidator(_a_value)]
+    reason: GrowthValue
 
 
 class ClassStarsIn(StarsIn):
@@ -152,6 +155,7 @@ class ClassReportOut(Schema):
 
 class ValueStarsOut(Schema):
     value: StarReason
+    home: int  # in the report's dates, seen by the parents; never in the others
     week: int  # since the latest Sunday
     stars: int  # in the report's dates
     year: int

@@ -1,6 +1,6 @@
 // Stars for the school's values: how teachers give them, and how the report card shows them.
 import { useState } from "react";
-import { Star, Undo2 } from "lucide-react";
+import { House, Star, Undo2 } from "lucide-react";
 import { progressApi } from "../api/endpoints";
 import { cx } from "../lib/cx";
 import { formatDay, fullName, plural } from "../lib/domain";
@@ -114,6 +114,12 @@ export function ValueBadges({ values, compact }) {
               {stars}
               <span className="sr-only">{`${stars === 1 ? "star" : "stars"}${compact ? ` for ${v.label}` : ""}`}</span>
             </span>
+            {!compact && got.home > 0 && (
+              <span className="badges__home">
+                <House size={13} aria-hidden="true" />
+                {got.home} at home
+              </span>
+            )}
             {!compact && got.week > 0 && <span className="badges__week">+{got.week} this week</span>}
           </li>
         );

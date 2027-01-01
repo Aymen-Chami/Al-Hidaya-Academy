@@ -89,6 +89,8 @@ def _report(pdf: SchoolPDF, report: dict) -> None:
         f"Points: {p['points_earned']} earned, {p['points_used']} used, {p['points_left']} left.",
         "Every 5 stars make 1 point. Points can be exchanged for prizes in class.",
     ]
+    if home := sum(v["home"] for v in growth["values"]):
+        lines.append(f"Home stars from the parents: {home}. They don't make points.")
     if growth["other"]:
         lines.append(f"{growth['other']} of the stars in these dates were given before we used the values.")
     pdf.line_of_text(" ".join(lines), 9)

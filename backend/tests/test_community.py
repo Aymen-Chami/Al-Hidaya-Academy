@@ -744,3 +744,82 @@ async def test_enrollment_changes_ignore_the_first_list_and_the_yearly_reset(app
     async with get_db().sessionmaker() as session:
         rows = (await session.execute(select(enrollment_changes_t.c.counted))).scalars().all()
     assert rows.count(False) == 2
+
+
+# ---------------------------------------------------------------- the week at home
+
+
+async def test_the_week_at_home_changes_on_tuesday_with_the_newsletter(app, at):
+    principal, fam, (kid,), ((cls, teacher),) = await school()
+    stranger, other_kid = await f.create_child()
+    at(2027, 1, 3)
+    async with await f.login(app, teacher) as c:
+        await c.put(f"{V1}/newsletters/{cls}/2027-01-03", json={"covered": "Surah Al-Fil"})
+        await c.post(f"{V1}/progress/classes/{cls}/stars", json={"student_ids": [kid], "stars": 2, "reason": "grace"})
+        weeks = (await c.get(f"{V1}/value-weeks")).json()
+    assert [w["value"][0] for w in weeks] == list("grrep")  # they take turns in the order of GROWTH
+    async with await f.login(app, principal) as c:
+        note = {"value": "patience", "note": "We practise waiting our turn."}
+        assert (await c.put(f"{V1}/value-weeks/2027-01-03", json=note)).status_code == 204
+        assert (await c.put(f"{V1}/value-weeks/2027-01-04", json=note)).status_code == 422
+        assert (await c.put(f"{V1}/value-weeks/2027-01-10", json={"value": "behavior"})).status_code == 422
+    async with await f.login(app, fam) as c:
+
+        async def week():
+            return (await c.get(f"{V1}/me/week")).json()
+
+        assert (await week())["sunday"] == "2026-12-27"  # Sunday's news isn't out yet
+        at(2027, 1, 5)
+        got = await week()
+        assert got["sunday"] == "2027-01-03" and got["value"]["value"] == "patience" and got["value"]["chosen"]
+        (child,) = got["children"]
+        assert child["classes"][0]["covered"] == "Surah Al-Fil" and child["stars"] == [{"value": "grace", "stars": 2}]
+
+        star = f"{V1}/me/home-stars/{kid}"
+        for given in (True, True, False, True):
+            assert (await c.put(f"{star}/patience", json={"given": given})).status_code == 204
+        assert (await c.put(f"{star}/behavior", json={"given": True})).status_code == 422
+        assert (await c.put(f"{V1}/me/home-stars/{other_kid}/grace", json={"given": True})).status_code == 404
+        got = await week()
+        assert got["children"][0]["home"] == [{"day": "2027-01-05", "value": "patience"}]
+        assert got["streak"] == {"weeks": 1, "this_week": True}
+        report = (await c.get(f"{V1}/students/{kid}/report")).json()
+        assert report["points"]["stars"] == 2  # home stars are never points
+        assert [v["home"] for v in report["growth"]["values"]] == [0, 0, 0, 0, 1, 0]
+        assert (await c.get(f"{V1}/students/{kid}/report.pdf")).content.startswith(b"%PDF")
+
+        for _ in range(2):
+            assert (await c.put(f"{V1}/me/thanks/{teacher.id}")).status_code == 204
+        assert (await week())["teachers"][0]["thanked"]
+        assert (await c.put(f"{V1}/me/thanks/{principal.id}")).status_code == 404
+    async with await f.login(app, stranger) as c:
+        assert (await c.put(f"{V1}/me/thanks/{teacher.id}")).status_code == 404
+        assert (await c.get(f"{V1}/me/week")).json()["children"] == []
+    async with await f.login(app, teacher) as c:
+        assert len((await c.get(f"{V1}/me/thanks")).json()) == 1
+    await run_scheduled()
+    (mail,) = await f.outbox("weekly_newsletter")
+    assert mail["params"]["value"] == "Take Time to Grow"
+
+
+async def test_a_streak_survives_breaks_but_not_a_missed_school_week(app, at):
+    _, fam, (kid,), ((cls, teacher),) = await school()
+
+    async def star():
+        async with await f.login(app, fam) as c:
+            await c.put(f"{V1}/me/home-stars/{kid}/grace", json={"given": True})
+
+    async def weeks():
+        async with await f.login(app, fam) as c:
+            return (await c.get(f"{V1}/me/week")).json()["streak"]["weeks"]
+
+    for month, day in ((10, 4), (10, 11), (10, 25)):  # no school on October 18
+        at(2026, month, day)
+        await mark(app, teacher, cls, f"2026-{month}-{day:02}", **{f"s{kid}": "on_time"})
+        await star()
+    assert await weeks() == 3
+    at(2026, 11, 1)
+    await mark(app, teacher, cls, "2026-11-01", **{f"s{kid}": "on_time"})
+    assert await weeks() == 3  # this week still has time
+    at(2026, 11, 8)
+    assert await weeks() == 0

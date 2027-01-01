@@ -81,6 +81,7 @@ async def family_newsletters(session: AsyncSession, family_id: int, limit: int =
     rows = await session.execute(
         select(
             newsletters_t.c.id,
+            newsletters_t.c.class_id,
             newsletters_t.c.sunday,
             newsletters_t.c.covered,
             newsletters_t.c.homework,

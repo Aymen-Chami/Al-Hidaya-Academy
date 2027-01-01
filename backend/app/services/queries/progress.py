@@ -12,6 +12,7 @@ from app.models import (
     classes_t,
     comments_t,
     enrollments_t,
+    home_stars_t,
     redemptions_t,
     skill_entries_t,
     skills_t,
@@ -127,11 +128,20 @@ async def _growth(session: AsyncSession, student_id: int, start: date, end: date
             so_far += stars
             weeks.append({"sunday": sunday, "stars": stars, "total": so_far})
             sunday += timedelta(days=7)
+    h = home_stars_t.c
+    seen = select(h.value, func.count()).where(h.student_id == student_id, h.day.between(start, end)).group_by(h.value)
+    home = dict((await session.execute(seen)).tuples().all())
     return {
         "week": total(in_week),
         "year": total(in_year),
         "values": [
-            {"value": v, "week": total(in_week, v), "stars": total(in_range, v), "year": total(in_year, v)}
+            {
+                "value": v,
+                "home": home.get(v, 0),
+                "week": total(in_week, v),
+                "stars": total(in_range, v),
+                "year": total(in_year, v),
+            }
             for v in GROWTH
         ],
         "other": sum(n for n, why, day in rows if in_range(day) and why not in GROWTH),

@@ -233,6 +233,17 @@ without a refresh.
 - In a conversation, the teacher can choose **No answer needed**, for a "Thank you!" for example. Nobody is then shown as
   waiting, and it isn't in the rating (`thread_messages.settled`).
 
+### The week at home
+
+- Parents' Home starts with the value of the week, and what each child covered and earned since Sunday. It changes on
+  Tuesday at 9 am, with the newsletter, whose email names the value and links there (`queries/home.py`).
+- The six values take turns (`FIRST_TURN`), unless the Principal chooses one on the Newsletter page. The meanings, ideas and
+  questions are in `src/lib/values.js`.
+- **Home stars**: one per child, value and day. They show beside the class stars but never count in stars or points.
+- **Streak**: weeks in a row with homework ticked or a home star. A week without school doesn't end it. Only the family
+  sees it.
+- **Thank a teacher**: once a week per teacher. The teacher sees the names for 30 days; no email is sent.
+
 ### Who uses the portal
 
 - Opening the app, or coming back to it, is a visit; within half an hour it's the same one (`portal_visits`). What people
@@ -825,7 +836,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | `/attendance/classes*` | – | – | own | ✓ | ✓ |
 | `GET /me/attendance` | – | own | own | own | own |
 | `/assistant/answers*`, `/messages/oversight`, `/admin/import*`, `/admin/removals*`, `/tuition/settings`, `PATCH /tuition/charges/{id}` | – | – | – | – | ✓ |
-| Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings`, `/admin/checklist-items`, `/admin/portal-use` | – | – | – | – | ✓ |
+| Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings`, `/admin/checklist-items`, `/admin/portal-use`, `PUT /value-weeks/{sunday}` | – | – | – | – | ✓ |
 | `/progress/*`, `/newsletters*` | – | – | own | ✓ | ✓ |
 | `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own |
 | `/admin/enrollment.pdf`, `/admin/students.xlsx`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |

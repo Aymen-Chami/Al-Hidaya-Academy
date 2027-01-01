@@ -9,11 +9,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core import clock
 from app.core.errors import DomainError
 from app.models import classes_t, enrollments_t, newsletters_t, students_t, users_t
-from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES
+from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES, GROWTH
 from app.models.user import teacher_label
 from app.services.engine.progress import require_teaching
 from app.services.engine.tx import Actor, EngineTx, first_time
 from app.services.queries.community import PUBLISH_HOUR
+from app.services.queries.home import value_weeks
 from app.services.queries.newsletter import newsletter_status
 
 MONDAY, TUESDAY, WEDNESDAY = range(3)
@@ -122,6 +123,7 @@ async def email_newsletters(tx: EngineTx) -> int:
             },
         )
         entry["children"].append(r.child)
+    value = GROWTH[(await value_weeks(tx.session, sunday))[0]["value"]]
     sent = 0
     for family_id, family in families.items():
         if await first_time(tx, f"family-newsletter:{sunday}:{family_id}"):
@@ -131,6 +133,7 @@ async def email_newsletters(tx: EngineTx) -> int:
                 first_name=family["first_name"],
                 sunday=f"{sunday:%B} {sunday.day}",
                 classes=list(family["classes"].values()),
+                value=value,
             )
             sent += 1
     return sent

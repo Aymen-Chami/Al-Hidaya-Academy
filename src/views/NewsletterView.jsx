@@ -2,8 +2,9 @@
 import { useCallback, useState } from "react";
 import { CalendarX, Newspaper } from "lucide-react";
 import { newsletterApi } from "../api/endpoints";
-import { isAdmin, useAuth } from "../auth/context";
+import { isAdmin, isPrincipal, useAuth } from "../auth/context";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
+import ValueWeeks from "../components/ValueWeeks";
 import { useAction, useResource } from "../lib/hooks";
 import { useDayOff } from "../lib/daysOff";
 import { formatDate, formatDay, lastSunday, periodLabel, plural, toDay } from "../lib/domain";
@@ -25,6 +26,7 @@ export default function NewsletterView({ notify, onChanged }) {
   return (
     <div className="page">
       <PageHeader eyebrow="Newsletter" icon={Newspaper} title="Weekly newsletter" description={isAdmin(user) ? "What each class covered. You can correct any of them, and the teacher's name stays on it. On Tuesday morning it appears in the parents' app, and each family gets one email with only the periods their own children attend. Later changes show in the app, but aren't emailed. Teachers who haven't written theirs are reminded on Monday morning." : "Write one entry for each period you teach, by the end of Monday. On Tuesday morning it appears in the parents' app, and each family gets one email with only the periods their own children attend. Later changes show in the app, but aren't emailed. Teachers who haven't written theirs are reminded on Monday morning."} />
+      {isPrincipal(user) && <ValueWeeks notify={notify} />}
       <Field label="Week of" className="page-tabs page-tabs--field">
         <select className="input" value={sunday} onChange={(e) => setSunday(e.target.value)}>
           {sundays.map((s) => (

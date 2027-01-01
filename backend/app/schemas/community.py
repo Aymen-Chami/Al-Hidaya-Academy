@@ -3,8 +3,9 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
-from app.models.enums import EventKind, ItemKind, Period, Role
+from app.models.enums import EventKind, ItemKind, Period, Role, StarReason
 from app.schemas.common import Schema
+from app.schemas.progress import GrowthValue
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Details = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
@@ -431,3 +432,69 @@ class AnalyticsOut(Schema):
     attendance: AttendanceReportOut
     tuition: TuitionAheadOut | None  # the Principal only
     families: FamiliesReportOut
+
+
+class ValueWeekIn(Schema):
+    value: GrowthValue | None  # None: whose turn it is
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+
+
+class ValueWeekOut(Schema):
+    sunday: date
+    value: StarReason
+    chosen: bool
+    note: str | None
+    turn: int
+
+
+class HomeStarIn(Schema):
+    given: bool
+
+
+class HomeStarOut(Schema):
+    day: date
+    value: StarReason
+
+
+class WeekClassOut(Schema):
+    id: int
+    name: str
+    covered: str | None
+
+
+class ValueCountOut(Schema):
+    value: StarReason
+    stars: int
+
+
+class WeekChildOut(Schema):
+    student_id: int
+    first_name: str
+    classes: list[WeekClassOut]
+    stars: list[ValueCountOut]  # from class, since that Sunday
+    home: list[HomeStarOut]  # this calendar week
+
+
+class WeekTeacherOut(Schema):
+    id: int
+    name: str
+    thanked: bool
+
+
+class StreakOut(Schema):
+    weeks: int
+    this_week: bool
+
+
+class FamilyWeekOut(Schema):
+    sunday: date
+    today: date
+    value: ValueWeekOut
+    children: list[WeekChildOut]
+    teachers: list[WeekTeacherOut]
+    streak: StreakOut
+
+
+class ThanksOut(Schema):
+    name: str
+    created_at: datetime

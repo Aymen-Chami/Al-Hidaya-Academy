@@ -19,6 +19,7 @@ from app.models.community import (
     EventSheet,
     FollowUpDone,
     FollowUpSettings,
+    HomeStar,
     HomeworkDone,
     PaymentNotice,
     PortalSettings,
@@ -27,8 +28,10 @@ from app.models.community import (
     SheetItem,
     SheetSignup,
     TeacherPay,
+    TeacherThanks,
     TimeEntry,
     TimesheetAccess,
+    ValueWeek,
 )
 from app.models.enrollment import Enrollment, WaitlistEntry
 from app.models.outbox import AuditEvent, OutboxEmail
@@ -90,6 +93,9 @@ portal_visits_t = PortalVisit.__table__
 checklist_items_t = ChecklistItem.__table__
 checklist_ticks_t = ChecklistTick.__table__
 homework_done_t = HomeworkDone.__table__
+value_weeks_t = ValueWeek.__table__
+home_stars_t = HomeStar.__table__
+teacher_thanks_t = TeacherThanks.__table__
 payment_notices_t = PaymentNotice.__table__
 school_events_t = SchoolEvent.__table__
 event_sheets_t = EventSheet.__table__
@@ -116,6 +122,7 @@ __all__ = [
     "FamilyPlan",
     "FollowUpDone",
     "FollowUpSettings",
+    "HomeStar",
     "HomeworkDone",
     "MessageThread",
     "Newsletter",
@@ -139,6 +146,7 @@ __all__ = [
     "StudentSafety",
     "TeacherComment",
     "TeacherPay",
+    "TeacherThanks",
     "ThreadMessage",
     "ThreadRead",
     "TimeEntry",
@@ -147,6 +155,7 @@ __all__ = [
     "TuitionSettings",
     "User",
     "UserSession",
+    "ValueWeek",
     "WaitlistEntry",
     "YearArchive",
     "absence_reports_t",
@@ -170,6 +179,7 @@ __all__ = [
     "family_plans_t",
     "follow_up_settings_t",
     "follow_ups_done_t",
+    "home_stars_t",
     "homework_done_t",
     "messages_t",
     "newsletters_t",
@@ -193,11 +203,13 @@ __all__ = [
     "student_plans_t",
     "students_t",
     "teacher_pay_t",
+    "teacher_thanks_t",
     "thread_reads_t",
     "threads_t",
     "time_entries_t",
     "timesheet_access_t",
     "tuition_settings_t",
     "users_t",
+    "value_weeks_t",
     "waitlist_t",
 ]
