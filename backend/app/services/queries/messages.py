@@ -34,21 +34,31 @@ async def recipients(session: AsyncSession, user: User) -> list[dict]:
     ]
 
 
+ANSWER_WITHIN = timedelta(days=2)
+
+
 def _mine(user: User):
     own = or_(threads_t.c.starter_id == user.id, threads_t.c.teacher_id == user.id)
     return or_(own, threads_t.c.kind == ThreadKind.SCHOOL) if user.role == Role.PRINCIPAL else own
 
 
-def response_times(messages: list[Any]) -> tuple[list[timedelta], datetime | None]:
-    """How long each answer took, and since when an answer is still awaited (None if it isn't).
+Wait = tuple[datetime, timedelta]
 
-    The wait starts at the first unanswered message, so writing twice doesn't restart it."""
+
+def response_times(messages: list[Any]) -> tuple[list[Wait], datetime | None]:
+    """When each wait for an answer began and how long it took, and since when an answer is still awaited
+    (None if it isn't).
+
+    The wait starts at the first unanswered message, so writing twice doesn't restart it.
+    Messages set aside as needing no answer don't start one."""
     waits, waiting_since = [], None
     for m in messages:
+        if m.settled:
+            continue
         if not m.is_answer:
             waiting_since = waiting_since or m.created_at
         elif waiting_since:
-            waits.append(m.created_at - waiting_since)
+            waits.append((waiting_since, m.created_at - waiting_since))
             waiting_since = None
     return waits, waiting_since
 
@@ -141,6 +151,7 @@ async def open_thread(session: AsyncSession, user: User, thread_id: int) -> dict
     return {
         **_summary(t, t["messages"][-1].id),
         "can_reply": participant,
+        "can_settle": participant and t["starter_id"] != user.id and t["waiting_since"] is not None,
         "messages": [
             {
                 "id": m.id,
@@ -154,8 +165,23 @@ async def open_thread(session: AsyncSession, user: User, thread_id: int) -> dict
     }
 
 
-def _hours(waits: list[timedelta]) -> float | None:
-    return round(median(w.total_seconds() for w in waits) / 3600, 1) if waits else None
+def _hours(waits: list[Wait]) -> float | None:
+    return round(median(w.total_seconds() for _, w in waits) / 3600, 1) if waits else None
+
+
+async def answered_in_time(session: AsyncSession, since: datetime) -> dict[int, tuple[int, int]]:
+    """teacher -> (answered within two days, all that were due) for what parents wrote since then. One that is
+    still within its two days isn't counted yet."""
+    now = clock.utcnow()
+    counts: dict[int, list[int]] = {}
+    for t in await _load(session, threads_t.c.kind == ThreadKind.TEACHER):
+        due = [wait <= ANSWER_WITHIN for start, wait in t["waits"] if start >= since]
+        if t["waiting_since"] and t["waiting_since"] >= since and now - t["waiting_since"] > ANSWER_WITHIN:
+            due.append(False)
+        c = counts.setdefault(t["teacher_id"], [0, 0])
+        c[0] += sum(due)
+        c[1] += len(due)
+    return {teacher: (a, b) for teacher, (a, b) in counts.items()}
 
 
 async def oversight(session: AsyncSession) -> dict:

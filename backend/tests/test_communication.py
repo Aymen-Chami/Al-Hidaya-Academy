@@ -100,6 +100,30 @@ async def mark(app, teacher, cls, kid, status="on_time"):
         assert (await c.put(f"{V1}/attendance/classes/{cls}/days/{SUNDAY}", json=body)).status_code == 204
 
 
+async def test_a_thank_you_can_be_set_aside_by_the_teacher_only(app, frozen_clock):
+    teacher, _, fam, _ = await taught_family()
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, fam) as p, await f.login(app, teacher) as t, await f.login(app, principal) as boss:
+
+        async def watched():
+            return (await boss.get(f"{V1}/messages/oversight")).json()["teachers"][0]
+
+        thread = (await start(p, teacher, "Thank you!")).json()["id"]
+        url = f"{V1}/messages/{thread}"
+        assert (await t.get(url)).json()["can_settle"] and not (await p.get(url)).json()["can_settle"]
+        assert not (await boss.get(url)).json()["can_settle"]
+        for other in (p, boss):
+            assert (await other.post(f"{url}/settle")).status_code == 404
+        assert (await t.post(f"{url}/settle")).status_code == 204
+        assert (await watched())["waiting"] == 0 and not (await t.get(url)).json()["can_settle"]
+        frozen_clock.advance(hours=90)
+        await p.post(f"{url}/replies", json={"body": "One more thing?"})
+        assert (await watched())["waiting"] == 1  # a new question waits again
+        frozen_clock.advance(hours=3)
+        await t.post(f"{url}/replies", json={"body": "Sure"})
+        assert (await watched())["typical_hours"] == 3.0
+
+
 async def test_newsletter_reminder_goes_once_on_monday_to_those_who_owe_one(app, at):
     teacher, cls, fam, kid = await taught_family()
     done, done_cls, _, done_kid = await taught_family()

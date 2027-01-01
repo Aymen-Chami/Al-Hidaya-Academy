@@ -221,6 +221,11 @@ function Thread({ id, notify, onBack, onRead }) {
               <Send size={16} aria-hidden="true" />
               Send
             </ActionButton>
+            {t.can_settle && (
+              <ActionButton className="btn btn--ghost" busy={busy === "settle"} onClick={() => run("settle", () => messagesApi.settle(id), { success: "Marked as not needing an answer.", after: thread.reload })}>
+                No answer needed
+              </ActionButton>
+            )}
           </form>
         ) : (
           <p className="notice">You're viewing this conversation as Principal. The parent and teacher don't see that you opened it.</p>

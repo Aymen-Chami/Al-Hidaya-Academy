@@ -80,6 +80,13 @@ async def reply(thread_id: int, body: ReplyIn, user: CurrentUser) -> None:
         await engine.reply(tx, actor(user), thread_id, body.body)
 
 
+@router.post("/messages/{thread_id}/settle", status_code=status.HTTP_204_NO_CONTENT)
+async def settle(thread_id: int, user: CurrentUser) -> None:
+    """The last messages need no answer, such as a "Thank you!"."""
+    async with engine_tx() as tx:
+        await engine.settle(tx, actor(user), thread_id)
+
+
 # ---------------------------------------------------------------- newsletter
 
 

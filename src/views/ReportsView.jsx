@@ -148,19 +148,31 @@ function Enrollment({ rows }) {
   );
 }
 
-// The rating is the average of the four shares beside it, out of 5.
+// The rating is the average of the shares beside it, out of 5. One with nothing due yet is left out.
 function Teachers({ rows }) {
   const [open, setOpen] = useState(null);
-  const share = (a, b, what) =>
+  const part = (a, b) => (b > 0 ? a / b : 2); // nothing due yet sorts last
+  const share = (a, b) =>
     b > 0 && (
       <span className="share">
         <strong>{Math.round((100 * a) / b)}%</strong>
-        <span className="table__sub">{`${a} of ${b} ${what}`}</span>
+        <span className="table__sub">{`${a} of ${b}`}</span>
       </span>
     );
   return (
     <Section title="Teachers' rating" subtitle="The last 4 school days. Only the Principal sees this." empty={rows.length === 0 && "Appears once teachers have classes with students."}>
-      <p className="muted section-gap--sm">The rating is the average of four parts that count the same: attendance fully taken, students given stars for our values, students with a level or comment, and the checklist after class. It shows what was entered in the app, not how well someone teaches, so use it to see who needs a hand.</p>
+      <p className="muted section-gap--sm">The rating is the average of the parts below, and each counts the same. A part with nothing due yet is left out. It shows what was entered in the app, not how well someone teaches, so use it to see who needs a hand.</p>
+      <details className="names section-gap--sm">
+        <summary>What each part means</summary>
+        <ul className="rating-parts">
+          <li>Attendance: classes with every student marked.</li>
+          <li>Stars: students given stars for our values.</li>
+          <li>Progress: students with a new level or comment.</li>
+          <li>Newsletter: written by the teacher before Tuesday at 9 am, when families get it.</li>
+          <li>Answers: parents' messages answered within 2 days.</li>
+          <li>Extras: hours recorded, and the lines you added to the checklist.</li>
+        </ul>
+      </details>
       <DataTable
         label="Teachers' rating"
         rows={rows}
@@ -182,10 +194,12 @@ function Teachers({ rows }) {
                 </span>
               ),
           },
-          { key: "attendance", label: "Attendance", value: (r) => r.attendance_done / (r.attendance_due || 1), render: (r) => share(r.attendance_done, r.attendance_due, "classes") },
-          { key: "stars", label: "Stars for values", value: (r) => r.starred / (r.students || 1), render: (r) => share(r.starred, r.students, "students") },
-          { key: "progress", label: "Level or comment", value: (r) => r.updated / (r.students || 1), render: (r) => share(r.updated, r.students, "students") },
-          { key: "checklist", label: "Checklist", value: (r) => r.checklist_done / (r.checklist_due || 1), render: (r) => share(r.checklist_done, r.checklist_due, "done") },
+          { key: "attendance", label: "Attendance", value: (r) => part(r.attendance_done, r.attendance_due), render: (r) => share(r.attendance_done, r.attendance_due) },
+          { key: "stars", label: "Stars", value: (r) => part(r.starred, r.students), render: (r) => share(r.starred, r.students) },
+          { key: "progress", label: "Progress", value: (r) => part(r.updated, r.students), render: (r) => share(r.updated, r.students) },
+          { key: "newsletter", label: "Newsletter", value: (r) => part(r.newsletters_done, r.newsletters_due), render: (r) => share(r.newsletters_done, r.newsletters_due) },
+          { key: "answers", label: "Answers", value: (r) => part(r.answers_done, r.answers_due), render: (r) => share(r.answers_done, r.answers_due) },
+          { key: "checklist", label: "Extras", value: (r) => part(r.checklist_done, r.checklist_due), render: (r) => share(r.checklist_done, r.checklist_due) },
           {
             key: "more",
             label: "",
@@ -218,10 +232,9 @@ function TeacherDetail({ t }) {
         )}
       </div>
       <div>
-        <h3 className="rows__title">Also</h3>
-        <p>{t.newsletters_due > 0 ? `Newsletters: ${t.newsletters_done} of ${t.newsletters_due} written.` : "No newsletter was due yet."}</p>
-        <p>{t.typical_hours != null ? `Usually answers parents in ${formatHours(t.typical_hours)}.` : t.waiting === 0 && "No parent messages to answer yet."}</p>
-        {t.waiting > 0 && <p>{t.waiting === 1 ? "1 parent is" : `${t.waiting} parents are`} waiting for an answer.</p>}
+        <h3 className="rows__title">Messages from parents</h3>
+        <p>{t.typical_hours != null ? `Usually answers parents in ${formatHours(t.typical_hours)}.` : t.waiting === 0 && "Nothing to answer yet."}</p>
+        {t.waiting > 0 && <p>{t.waiting === 1 ? "1 parent is" : `${t.waiting} parents are`} waiting for an answer now.</p>}
       </div>
     </div>
   );

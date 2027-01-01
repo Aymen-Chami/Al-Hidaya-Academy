@@ -153,6 +153,7 @@ export const messagesApi = {
   open: (id) => request(`/messages/${id}`),
   start: (fields) => post("/messages", fields),
   reply: (id, body) => post(`/messages/${id}/replies`, { body }),
+  settle: (id) => post(`/messages/${id}/settle`), // no answer needed
   oversight: () => request("/messages/oversight"),
 };
 

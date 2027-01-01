@@ -41,6 +41,8 @@ class ThreadMessage(Base):
     sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     # True for the teacher (or the Principal on a school question): what response times measure.
     is_answer: Mapped[bool]
+    # A "Thank you!" the teacher set aside, so nobody is waiting for an answer to it.
+    settled: Mapped[bool] = mapped_column(server_default=text("false"))
     body: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

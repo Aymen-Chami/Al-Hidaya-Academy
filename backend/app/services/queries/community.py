@@ -1,6 +1,6 @@
 """Reads for absences, the calendar, homework and event sign-ups."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -127,6 +127,10 @@ def event_announcement(event: dict, cal: dict) -> dict[str, str]:
 
 
 PUBLISH_HOUR = 9
+
+
+def published_at(sunday: date) -> datetime:
+    return datetime.combine(sunday + timedelta(days=2), time(PUBLISH_HOUR), clock.school_now().tzinfo)
 
 
 def newest_published() -> date:

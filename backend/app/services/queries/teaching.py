@@ -14,6 +14,7 @@ from app.models import (
     attendance_t,
     checklist_items_t,
     checklist_ticks_t,
+    classes_t,
     comments_t,
     enrollments_t,
     newsletters_t,
@@ -25,7 +26,7 @@ from app.models import (
 )
 from app.models.enums import ACTIVE_STATUSES, AttendanceStatus
 from app.services.queries import messages
-from app.services.queries.community import day_off
+from app.services.queries.community import day_off, published_at
 from app.services.queries.reports import COUNTED, seats
 
 RECENT_DAYS = 4
@@ -154,9 +155,10 @@ async def school_days(session: AsyncSession, limit: int = RECENT_DAYS) -> list[d
 
 
 async def teacher_work(session: AsyncSession) -> list[dict]:
-    """How each teacher kept up over the last school days. The score is the average of four shares: classes
-    with attendance fully taken, students given stars for the values, students with a level or comment, and
-    checklist items done. Newsletters and answers to parents are shown beside it."""
+    """How each teacher kept up over the last school days. The score is the average of six shares: classes with
+    attendance fully taken, students given stars for the values, students with a level or comment, newsletters
+    written in time, parents answered within two days, and what else is on the checklist. A share with nothing
+    due is left out, and nothing counts twice."""
     today, days = clock.school_today(), await school_days(session)
     rows: dict[int, list[dict]] = defaultdict(list)
     for r in await checklists(session, days):
@@ -169,19 +171,28 @@ async def teacher_work(session: AsyncSession) -> list[dict]:
     enrolled = await _seats_on(session, [i for w in classes.values() for i in w["ids"]])
     stars, progress = await _touched(session, min(days), today) if days else ([], [])
     starred, updated = {(c, s) for c, s, _ in stars}, {(c, s) for c, s, _ in progress}
+    n = newsletters_t.c
+    stmt = select(n.class_id, n.sunday, n.created_at).where(n.sunday.in_(days))
+    # In time: before families get it. Staff filling in for a teacher isn't the teacher being in time.
+    in_time = {
+        (r.class_id, r.sunday)
+        for r in await session.execute(stmt.add_columns(n.author_id, classes_t.c.teacher_id).join(classes_t))
+        if r.created_at < published_at(r.sunday) and r.author_id in (None, r.teacher_id)
+    }
+    answered = await messages.answered_in_time(session, _at(min(days))) if days else {}
     replies = {t["id"]: t for t in (await messages.oversight(session))["teachers"]}
     out = []
     for teacher, w in classes.items():
-        met = [(r["day"], {i["key"]: i["done"] for i in c["items"]}) for r in rows[teacher] for c in r["classes"]]
-        # The newsletter and the week's stars can still come until their time is up.
+        met = [(r["day"], c["id"], c["items"][0]["done"]) for r in rows[teacher] for c in r["classes"]]
         over = [r for r in rows[teacher] if r["day"] + NEWSLETTER_DUE < today]
-        boxes = [i["done"] for r in over for i in (*(i for c in r["classes"] for i in c["items"]), *r["general"])]
+        boxes = [i["done"] for r in over for i in r["general"]]
         children = [(c, sid) for c in w["ids"] for sid in enrolled[c]]
-        news = [done["newsletter"] for day, done in met if done["newsletter"] or day + NEWSLETTER_DUE < today]
+        news = [(c, day) in in_time for day, c, _ in met if (c, day) in in_time or clock.utcnow() >= published_at(day)]
+        replied, asked = answered.get(teacher, (0, 0))
         row = {
             "id": teacher,
             "name": w["name"],
-            "attendance_done": sum(done["attendance"] for _, done in met),
+            "attendance_done": sum(done for _, _, done in met),
             "attendance_due": len(met),
             "students": len(children) if days else 0,
             "starred": sum(x in starred for x in children),
@@ -190,6 +201,8 @@ async def teacher_work(session: AsyncSession) -> list[dict]:
             "checklist_due": len(boxes),
             "newsletters_done": sum(news),
             "newsletters_due": len(news),
+            "answers_done": replied,
+            "answers_due": asked,
             "typical_hours": replies.get(teacher, {}).get("typical_hours"),
             "waiting": replies.get(teacher, {}).get("waiting", 0),
             "left": missing(rows[teacher][0]) if rows[teacher] else [],
@@ -200,6 +213,8 @@ async def teacher_work(session: AsyncSession) -> list[dict]:
                 (row["attendance_done"], row["attendance_due"]),
                 (row["starred"], row["students"]),
                 (row["updated"], row["students"]),
+                (row["newsletters_done"], row["newsletters_due"]),
+                (row["answers_done"], row["answers_due"]),
                 (row["checklist_done"], row["checklist_due"]),
             )
             if due

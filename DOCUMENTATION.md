@@ -225,9 +225,12 @@ without a refresh.
   day they're added.
 - On Sunday from 2 pm, teachers with something left get one email, with their hours first. Nothing goes out when school
   was closed.
-- **Teachers' rating** (the Principal only) averages four equal shares over the last 4 school days: classes with
-  attendance fully taken, students given stars, students with a level or comment, and checklist lines done. A Sunday's
-  checklist counts once Monday is over.
+- **Teachers' rating** (the Principal only) averages six equal shares over the last 4 school days: classes with
+  attendance fully taken, students given stars, students with a level or comment, newsletters the teacher wrote before
+  families got them (Tuesday, 9 am), parents answered within two days, and the rest of the checklist (hours and the
+  Principal's own lines, once Monday is over). A share with nothing due is left out.
+- In a conversation, the teacher can choose **No answer needed**, for a "Thank you!" for example. Nobody is then shown as
+  waiting, and it isn't in the rating (`thread_messages.settled`).
 
 ### Who uses the portal
 

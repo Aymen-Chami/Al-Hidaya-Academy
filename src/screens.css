@@ -4361,3 +4361,9 @@ button.glance__card:hover,
 .miss-you > .muted {
   margin-bottom: var(--space-3);
 }
+
+.rating-parts {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.2em;
+  list-style: disc;
+}

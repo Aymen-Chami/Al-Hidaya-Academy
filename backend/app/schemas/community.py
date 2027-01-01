@@ -311,12 +311,14 @@ class TeacherWorkOut(Schema):
     students: int
     starred: int  # of them, given stars in these days
     updated: int  # of them, with a new level or comment
-    checklist_done: int
+    checklist_done: int  # hours and the Principal's own lines; the rest has its own share
     checklist_due: int
-    score: int | None  # the average of the four shares, out of 100
+    score: int | None  # the average of the shares with something due, out of 100
     left: list[str]  # open on the checklist of the last school day
-    newsletters_done: int
+    newsletters_done: int  # before families got it
     newsletters_due: int
+    answers_done: int  # parents answered within two days
+    answers_due: int
     typical_hours: float | None
     waiting: int
 

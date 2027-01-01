@@ -558,10 +558,11 @@ async def test_the_checklist_ticks_itself_and_one_email_lists_the_rest(app, at):
     async with await f.login(app, principal) as boss:
         (t,) = (await boss.get(f"{V1}/admin/reports")).json()["teachers"]
         assert (t["starred"], t["updated"], t["students"], t["left"]) == (2, 1, 2, [])
-        assert t["score"] == 83 and t["checklist_due"] == 0  # the week isn't over: three parts count
+        # Attendance, stars and the newsletter are done, half have a comment; hours and the room aren't due yet.
+        assert (t["newsletters_done"], t["newsletters_due"], t["checklist_due"], t["score"]) == (1, 1, 0, 88)
         at(2026, 10, 6)
         (t,) = (await boss.get(f"{V1}/admin/reports")).json()["teachers"]
-        assert (t["checklist_done"], t["checklist_due"], t["score"]) == (6, 6, 88)
+        assert (t["checklist_done"], t["checklist_due"], t["score"]) == (2, 2, 90)
         assert (await boss.delete(f"{V1}/admin/checklist-items/{item}")).status_code == 204
         assert (await boss.delete(f"{V1}/admin/checklist-items/{item}")).status_code == 404
 
@@ -625,6 +626,29 @@ async def test_parents_who_stay_away_get_a_kind_email_three_times_at_most(app, a
         got = (await c.get(f"{V1}/admin/portal-use")).json()
     assert got["miss_you_days"] == 14
     assert {p["id"]: p["reminded"] for p in got["people"]}[never.id] == "2026-11-12"
+
+
+async def test_late_newsletters_and_late_answers_lower_the_rating(app, at):
+    principal, fam, (kid,), ((cls, teacher),) = await school()
+
+    async def rating():
+        async with await f.login(app, principal) as c:
+            (t,) = (await c.get(f"{V1}/admin/reports")).json()["teachers"]
+            return t["newsletters_done"], t["newsletters_due"], t["answers_done"], t["answers_due"], t["score"]
+
+    at(2026, 10, 4)
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{kid}": "on_time"})
+    async with await f.login(app, fam) as p:
+        body = {"kind": "teacher", "teacher_id": teacher.id, "subject": "Hello", "body": "How is he doing?"}
+        threads = [(await p.post(f"{V1}/messages", json=body)).json()["id"] for _ in range(2)]
+    at(2026, 10, 6, hour=15)  # 8 am on Tuesday: neither is due yet
+    assert await rating() == (0, 0, 0, 0, 33)
+    async with await f.login(app, teacher) as c:
+        assert (await c.post(f"{V1}/messages/{threads[0]}/replies", json={"body": "Well!"})).status_code == 204
+    at(2026, 10, 6, hour=21)
+    async with await f.login(app, teacher) as c:
+        await c.put(f"{V1}/newsletters/{cls}/{SUNDAYS[0]}", json={"covered": "Letters"})  # after families got theirs
+    assert await rating() == (0, 1, 1, 2, 30)
 
 
 async def test_a_teacher_without_school_days_has_no_rating(app, at):

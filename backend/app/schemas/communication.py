@@ -59,6 +59,7 @@ class MessageOut(Schema):
 
 class ThreadDetailOut(ThreadOut):
     can_reply: bool
+    can_settle: bool  # someone is waiting for this person, who may say no answer is needed
     messages: list[MessageOut]
 
 
