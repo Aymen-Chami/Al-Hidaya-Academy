@@ -628,6 +628,31 @@ async def test_parents_who_stay_away_get_a_kind_email_three_times_at_most(app, a
     assert {p["id"]: p["reminded"] for p in got["people"]}[never.id] == "2026-11-12"
 
 
+async def test_attendance_counts_when_taken_on_the_day_and_teachers_see_only_their_own_rating(app, at):
+    _, fam, (one, two), ((cls, teacher), (late_cls, late)) = await school(children=2, classes=2)
+
+    async def mine(user):
+        async with await f.login(app, user) as c:
+            return (await c.get(f"{V1}/me/rating")).json()
+
+    at(2026, 10, 3)
+    async with await f.login(app, fam) as c:
+        body = {"student_id": two, "day": SUNDAYS[0], "note": "Travel"}
+        assert (await c.post(f"{V1}/me/absences", json=body)).status_code == 204
+    at(2026, 10, 4)
+    await run_scheduled()  # the reported absence is marked by the app
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{one}": "absent"})
+    got = await mine(late)
+    assert (got["attendance_done"], got["attendance_due"]) == (0, 0)  # the day isn't over
+    at(2026, 10, 5)
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{one}": "tardy"})  # a correction keeps it in time
+    await mark(app, late, late_cls, SUNDAYS[0], **{f"s{one}": "on_time"})
+    for user, done in ((teacher, 1), (late, 0)):
+        got = await mine(user)
+        assert (got["id"], got["attendance_done"], got["attendance_due"]) == (user.id, done, 1)
+    assert await mine(await f.create_user(Role.TEACHER)) is None
+
+
 async def test_late_newsletters_and_late_answers_lower_the_rating(app, at):
     principal, fam, (kid,), ((cls, teacher),) = await school()
 
@@ -680,7 +705,12 @@ async def test_reports_page(app, at):
     assert [(s["id"], s["students"], s["waitlist"]) for s in got["seats"]] == [(cls, 1, 0)]
     assert [(x["tardy"], x["marks"]) for x in got["late"]] == [(1, 1)]
     (t,) = got["teachers"]
-    assert (t["attendance_done"], t["attendance_due"], t["newsletters_done"], t["newsletters_due"]) == (1, 1, 0, 1)
+    assert (t["attendance_done"], t["attendance_due"], t["newsletters_done"], t["newsletters_due"]) == (
+        0,
+        1,
+        0,
+        1,
+    )  # taken on Thursday
     async with await f.login(app, await f.create_user(Role.MANAGEMENT)) as c:
         assert (await c.get(f"{V1}/admin/reports")).json()["teachers"] is None
 

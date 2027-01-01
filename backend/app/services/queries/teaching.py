@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import clock
 from app.models import (
     attendance_t,
+    audit_t,
     checklist_items_t,
     checklist_ticks_t,
     classes_t,
@@ -154,11 +155,31 @@ async def school_days(session: AsyncSession, limit: int = RECENT_DAYS) -> list[d
     return list((await session.execute(stmt.order_by(a.day.desc()).limit(limit))).scalars())
 
 
+async def _taken_same_day(session: AsyncSession, days: list[date]) -> set[tuple[int, date]]:
+    """(class, day) whose marks were all entered on the day itself. Correcting one later is fine, and so are
+    absences that parents reported, which the app marks by itself."""
+    a, log, zone = attendance_t.c, audit_t.c, clock.school_now().tzinfo
+    first: dict[tuple[int, str, str], date] = {}
+    stmt = select(log.entity_id, log.details, log.created_at).where(
+        log.action == "attendance.saved", log.created_at >= _at(min(days)), log.entity_id.is_not(None)
+    )
+    for r in await session.execute(stmt.order_by(log.id)):
+        for student, status in r.details["marks"].items():
+            if status:
+                first.setdefault((r.entity_id, r.details["day"], student), r.created_at.astimezone(zone).date())
+    marked: dict[tuple[int, date], bool] = {}
+    for r in await session.execute(select(a.class_id, a.day, a.student_id).where(a.day.in_(days))):
+        key = (r.class_id, r.day)
+        entered = first.get((r.class_id, r.day.isoformat(), str(r.student_id)), r.day)
+        marked[key] = marked.get(key, True) and entered <= r.day
+    return {key for key, in_time in marked.items() if in_time}
+
+
 async def teacher_work(session: AsyncSession) -> list[dict]:
     """How each teacher kept up over the last school days. The score is the average of six shares: classes with
-    attendance fully taken, students given stars for the values, students with a level or comment, newsletters
-    written in time, parents answered within two days, and what else is on the checklist. A share with nothing
-    due is left out, and nothing counts twice."""
+    attendance fully taken on the day, students given stars for the values, students with a level or comment,
+    newsletters written in time, parents answered within two days, and what else is on the checklist. A share
+    with nothing due is left out, and nothing counts twice."""
     today, days = clock.school_today(), await school_days(session)
     rows: dict[int, list[dict]] = defaultdict(list)
     for r in await checklists(session, days):
@@ -179,11 +200,15 @@ async def teacher_work(session: AsyncSession) -> list[dict]:
         for r in await session.execute(stmt.add_columns(n.author_id, classes_t.c.teacher_id).join(classes_t))
         if r.created_at < published_at(r.sunday) and r.author_id in (None, r.teacher_id)
     }
+    same_day = await _taken_same_day(session, days) if days else set()
     answered = await messages.answered_in_time(session, _at(min(days))) if days else {}
     replies = {t["id"]: t for t in (await messages.oversight(session))["teachers"]}
     out = []
     for teacher, w in classes.items():
         met = [(r["day"], c["id"], c["items"][0]["done"]) for r in rows[teacher] for c in r["classes"]]
+        taken = [done and (c, day) in same_day for day, c, done in met]
+        # Today isn't over: what's missing isn't late yet.
+        taken = [ok for ok, (day, _, _) in zip(taken, met, strict=True) if ok or day < today]
         over = [r for r in rows[teacher] if r["day"] + NEWSLETTER_DUE < today]
         boxes = [i["done"] for r in over for i in r["general"]]
         children = [(c, sid) for c in w["ids"] for sid in enrolled[c]]
@@ -192,8 +217,8 @@ async def teacher_work(session: AsyncSession) -> list[dict]:
         row = {
             "id": teacher,
             "name": w["name"],
-            "attendance_done": sum(done for _, _, done in met),
-            "attendance_due": len(met),
+            "attendance_done": sum(taken),
+            "attendance_due": len(taken),
             "students": len(children) if days else 0,
             "starred": sum(x in starred for x in children),
             "updated": sum(x in updated for x in children),
@@ -219,5 +244,5 @@ async def teacher_work(session: AsyncSession) -> list[dict]:
             )
             if due
         ]
-        out.append({**row, "score": round(100 * sum(shares) / len(shares)) if met else None})
+        out.append({**row, "score": round(100 * sum(shares) / len(shares)) if met and shares else None})
     return sorted(out, key=lambda t: t["name"].lower())

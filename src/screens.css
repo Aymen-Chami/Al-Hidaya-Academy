@@ -4367,3 +4367,35 @@ button.glance__card:hover,
   padding-left: 1.2em;
   list-style: disc;
 }
+
+.my-rating {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-4) 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.my-rating li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.my-rating li > :first-child {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+.my-rating__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 700px) {
+  .my-rating {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

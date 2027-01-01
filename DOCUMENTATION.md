@@ -225,10 +225,11 @@ without a refresh.
   day they're added.
 - On Sunday from 2 pm, teachers with something left get one email, with their hours first. Nothing goes out when school
   was closed.
-- **Teachers' rating** (the Principal only) averages six equal shares over the last 4 school days: classes with
-  attendance fully taken, students given stars, students with a level or comment, newsletters the teacher wrote before
+- **Teachers' rating** averages six equal shares over the last 4 school days: classes with
+  attendance fully taken on the day itself (corrections can come later), students given stars, students with a level or comment, newsletters the teacher wrote before
   families got them (Tuesday, 9 am), parents answered within two days, and the rest of the checklist (hours and the
   Principal's own lines, once Monday is over). A share with nothing due is left out.
+- The Principal sees every rating in Reports, and each teacher only their own on Home (`GET /me/rating`).
 - In a conversation, the teacher can choose **No answer needed**, for a "Thank you!" for example. Nobody is then shown as
   waiting, and it isn't in the rating (`thread_messages.settled`).
 

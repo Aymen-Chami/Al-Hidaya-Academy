@@ -217,6 +217,7 @@ export const insightsApi = {
 
 export const checklistApi = {
   mine: () => request("/me/checklist"),
+  rating: () => request("/me/rating"), // their own only
   tick: (id, day, done) => put(`/me/checklist/${id}`, { day, done }),
   items: () => request("/admin/checklist-items"), // the Principal's own lines
   addItem: (name) => post("/admin/checklist-items", { name }),

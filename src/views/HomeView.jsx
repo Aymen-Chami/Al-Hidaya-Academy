@@ -8,6 +8,7 @@ import { isAdmin, isPrincipal, isTeacher, useAuth } from "../auth/context";
 import AfterClass from "../components/AfterClass";
 import ChildCards, { Celebration } from "../components/ChildCards";
 import Insights from "../components/Insights";
+import { MyRating } from "../components/TeacherRating";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
@@ -337,6 +338,7 @@ function TeacherHome({ navigate, alerts, notify }) {
       </section>
       <AfterClass navigate={navigate} notify={notify} />
       <Tasks tasks={tasks} ready={alerts.messages !== undefined} navigate={navigate} />
+      <MyRating />
       <ComingAbsences />
       <NextDates navigate={navigate} />
       <LatestAnnouncement navigate={navigate} />

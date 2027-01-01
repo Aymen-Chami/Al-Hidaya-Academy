@@ -306,7 +306,7 @@ class FollowUpDoneIn(Schema):
 class TeacherWorkOut(Schema):
     id: int
     name: str
-    attendance_done: int
+    attendance_done: int  # all marked on the day itself
     attendance_due: int
     students: int
     starred: int  # of them, given stars in these days

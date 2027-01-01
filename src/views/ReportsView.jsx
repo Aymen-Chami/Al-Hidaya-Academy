@@ -1,6 +1,6 @@
 // Slower-moving numbers for the Principal and Management. What needs doing today is on Home.
 import { useState } from "react";
-import { ChartColumn, Download, Star } from "lucide-react";
+import { ChartColumn, Download } from "lucide-react";
 import { reportsApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
 import { AttendanceByClass, Families, Learning, ReportCards, Section, TuitionAhead } from "../components/AnalyticsPanels";
@@ -8,8 +8,10 @@ import { ChecklistItems } from "../components/AfterClass";
 import { classColumn } from "../components/classColumn";
 import DataTable from "../components/DataTable";
 import PortalUse from "../components/PortalUse";
+import { Rating, RatingHelp } from "../components/TeacherRating";
 import { ActionButton, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
+import { RATING_PARTS } from "../lib/rating";
 import { formatDay, formatHours } from "../lib/domain";
 
 const TABS = [
@@ -160,18 +162,11 @@ function Teachers({ rows }) {
       </span>
     );
   return (
-    <Section title="Teachers' rating" subtitle="The last 4 school days. Only the Principal sees this." empty={rows.length === 0 && "Appears once teachers have classes with students."}>
+    <Section title="Teachers' rating" subtitle="The last 4 school days. Each teacher also sees their own on Home, and nobody else's." empty={rows.length === 0 && "Appears once teachers have classes with students."}>
       <p className="muted section-gap--sm">The rating is the average of the parts below, and each counts the same. A part with nothing due yet is left out. It shows what was entered in the app, not how well someone teaches, so use it to see who needs a hand.</p>
       <details className="names section-gap--sm">
         <summary>What each part means</summary>
-        <ul className="rating-parts">
-          <li>Attendance: classes with every student marked.</li>
-          <li>Stars: students given stars for our values.</li>
-          <li>Progress: students with a new level or comment.</li>
-          <li>Newsletter: written by the teacher before Tuesday at 9 am, when families get it.</li>
-          <li>Answers: parents' messages answered within 2 days.</li>
-          <li>Extras: hours recorded, and the lines you added to the checklist.</li>
-        </ul>
+        <RatingHelp />
       </details>
       <DataTable
         label="Teachers' rating"
@@ -186,20 +181,9 @@ function Teachers({ rows }) {
             label: "Rating",
             brief: true,
             value: (r) => r.score ?? -1,
-            render: (r) =>
-              r.score != null && (
-                <span className="rating">
-                  <Star size={16} aria-hidden="true" />
-                  <strong>{(r.score / 20).toFixed(1)}</strong> of 5
-                </span>
-              ),
+            render: (r) => r.score != null && <Rating score={r.score} />,
           },
-          { key: "attendance", label: "Attendance", value: (r) => part(r.attendance_done, r.attendance_due), render: (r) => share(r.attendance_done, r.attendance_due) },
-          { key: "stars", label: "Stars", value: (r) => part(r.starred, r.students), render: (r) => share(r.starred, r.students) },
-          { key: "progress", label: "Progress", value: (r) => part(r.updated, r.students), render: (r) => share(r.updated, r.students) },
-          { key: "newsletter", label: "Newsletter", value: (r) => part(r.newsletters_done, r.newsletters_due), render: (r) => share(r.newsletters_done, r.newsletters_due) },
-          { key: "answers", label: "Answers", value: (r) => part(r.answers_done, r.answers_due), render: (r) => share(r.answers_done, r.answers_due) },
-          { key: "checklist", label: "Extras", value: (r) => part(r.checklist_done, r.checklist_due), render: (r) => share(r.checklist_done, r.checklist_due) },
+          ...RATING_PARTS.map(({ key, label, of }) => ({ key, label, value: (r) => part(...of(r)), render: (r) => share(...of(r)) })),
           {
             key: "more",
             label: "",

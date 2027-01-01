@@ -23,6 +23,7 @@ from app.schemas.community import (
     PortalUseOut,
     ReportCardsOut,
     ReportsOut,
+    TeacherWorkOut,
     TickIn,
 )
 from app.services.analytics_pdf import render_analytics_pdf
@@ -119,6 +120,13 @@ async def my_checklist(user: CanTeachUser, session: SessionDep) -> MyChecklistOu
     """What's done and what's left for the latest Sunday, for the classes this person teaches."""
     day = sunday_of(clock.school_today())
     return MyChecklistOut.model_validate(await teaching.my_checklist(session, user.id, day))
+
+
+@router.get("/me/rating")
+async def my_rating(user: CanTeachUser, session: SessionDep) -> TeacherWorkOut | None:
+    """The same rating the Principal sees, for this person alone. None while they have no class."""
+    mine = next((t for t in await teaching.teacher_work(session) if t["id"] == user.id), None)
+    return TeacherWorkOut.model_validate(mine) if mine else None
 
 
 @router.put("/me/checklist/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
