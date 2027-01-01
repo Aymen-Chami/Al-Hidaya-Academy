@@ -161,6 +161,8 @@ export const newsletterApi = {
   mine: () => request("/me/newsletters"),
   classes: (sunday) => request("/newsletters", { query: { sunday } }),
   save: (classId, sunday, fields) => put(`/newsletters/${classId}/${sunday}`, fields),
+  copy: () => request("/me/newsletter-copy"), // teachers and the Principal: every class's, by email
+  setCopy: (on) => put("/me/newsletter-copy", { on }),
 };
 
 export const assistantApi = {

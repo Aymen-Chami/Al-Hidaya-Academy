@@ -3,13 +3,13 @@ Monday, and families get it on Tuesday morning."""
 
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
 from app.core.errors import DomainError
 from app.models import classes_t, enrollments_t, newsletters_t, students_t, users_t
-from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES, GROWTH
+from app.models.enums import ACTIVE_STATUSES, ADMIN_ROLES, GROWTH, Role
 from app.models.user import teacher_label
 from app.services.engine.progress import require_teaching
 from app.services.engine.tx import Actor, EngineTx, first_time
@@ -135,5 +135,40 @@ async def email_newsletters(tx: EngineTx) -> int:
                 classes=list(family["classes"].values()),
                 value=value,
             )
+            sent += 1
+    return sent
+
+
+async def email_staff_copy(tx: EngineTx) -> int:
+    """At the same time as the families', one email with every class's newsletter to the Principal and to teachers
+    who have a class, without children's names. Each can turn theirs off on the Newsletter page."""
+    now = clock.school_now()
+    if now.weekday() not in (TUESDAY, WEDNESDAY) or now.hour < PUBLISH_HOUR:
+        return 0
+    sunday = last_sunday(now.date())
+    written = [c for c in await newsletter_status(tx.session, sunday, teacher_id=None) if c["covered"]]
+    if not written:
+        return 0
+    classes = [
+        {
+            "name": c["name"],
+            "period": c["period"].label,
+            "teacher": c["teacher"]["label"] if c["teacher"] else None,
+            "covered": c["covered"],
+            "homework": c["homework"],
+            "children": [],
+        }
+        for c in written
+    ]
+    value, u = GROWTH[(await value_weeks(tx.session, sunday))[0]["value"]], users_t.c
+    teaching = select(classes_t.c.teacher_id).where(classes_t.c.teacher_id.is_not(None))
+    stmt = select(u.id, u.email, u.first_name).where(
+        u.is_active.is_(True), u.newsletter_copy.is_(True), or_(u.role == Role.PRINCIPAL, u.id.in_(teaching))
+    )
+    sent = 0
+    for r in await tx.session.execute(stmt.order_by(u.id)):
+        if await first_time(tx, f"staff-newsletter:{sunday}:{r.id}"):
+            day = f"{sunday:%B} {sunday.day}"
+            tx.email(r.email, "staff_newsletter", first_name=r.first_name, sunday=day, classes=classes, value=value)
             sent += 1
     return sent

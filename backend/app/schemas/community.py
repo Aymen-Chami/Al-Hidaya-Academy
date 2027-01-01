@@ -373,6 +373,13 @@ class LearningOut(_ClassRow):
     unchanged: list[str]  # at the same level for two months, and not mastered
 
 
+class HomeworkReportOut(_ClassRow):
+    weeks: int  # newsletters with homework in the last four weeks
+    done: int  # ticks by parents
+    total: int
+    none: list[str]  # children without any
+
+
 class _RateOut(Schema):
     rate: int | None
     last_rate: int | None
@@ -429,6 +436,7 @@ class FamiliesReportOut(Schema):
 class AnalyticsOut(Schema):
     report_cards: ReportCardsOut
     learning: list[LearningOut]
+    homework: list[HomeworkReportOut]
     attendance: AttendanceReportOut
     tuition: TuitionAheadOut | None  # the Principal only
     families: FamiliesReportOut

@@ -477,6 +477,7 @@ function Homework({ students, list, notify }) {
       <h2 id="homework-title" className="panel__title">
         Homework
       </h2>
+      <p className="muted">Tick it when it's done. Your child's teacher and the Principal can see this.</p>
       <div className="homework">
         {students
           .filter((s) => list.data.some((h) => h.student_id === s.id))

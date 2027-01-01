@@ -54,6 +54,7 @@ async def _analytics(user: AdminUser, session: SessionDep, quarter: Annotated[in
     return {
         "report_cards": await analytics.report_cards(session, quarter),
         "learning": await analytics.learning(session),
+        "homework": await analytics.homework(session),
         "attendance": await analytics.attendance(session),
         "tuition": await analytics.tuition_ahead(session) if principal else None,
         "families": await analytics.families(session, with_feedback=principal),

@@ -3,8 +3,17 @@ from datetime import date
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import archives_t, attendance_t, classes_t, enrollments_t, newsletters_t, students_t, users_t
-from app.models.enums import ACTIVE_STATUSES, AttendanceStatus
+from app.models import (
+    archives_t,
+    attendance_t,
+    classes_t,
+    enrollments_t,
+    homework_done_t,
+    newsletters_t,
+    students_t,
+    users_t,
+)
+from app.models.enums import ACTIVE_STATUSES, AttendanceStatus, EnrollmentStatus
 from app.models.user import teacher_label
 from app.services.queries.common import seat_counts, teacher_ref
 from app.services.queries.community import day_off, newest_published
@@ -52,9 +61,11 @@ async def newsletter_status(session: AsyncSession, sunday: date, *, teacher_id: 
     )
     if teacher_id is not None:
         stmt = stmt.where(classes_t.c.teacher_id == teacher_id)
+    ticks, published = await homework_ticks(session, sunday), sunday <= newest_published()
     return [
         {
             "id": r.id,
+            "ticks": ticks.get((r.id, sunday), {"done": [], "not_yet": []}) if r.homework and published else None,
             "name": r.name,
             "period": r.period,
             "teacher": teacher_ref(r.teacher_id, r.first_name, r.last_name, r.display_name),
@@ -67,6 +78,30 @@ async def newsletter_status(session: AsyncSession, sunday: date, *, teacher_id: 
         }
         for r in await session.execute(stmt)
     ]
+
+
+async def homework_ticks(session: AsyncSession, since: date) -> dict:
+    """(class, Sunday) -> who ticked that homework and who hasn't, for homework parents can see. Children
+    without a parent's account aren't counted, because nobody could tick it for them."""
+    n, s, e, d = newsletters_t.c, students_t.c, enrollments_t.c, homework_done_t.c
+    stmt = (
+        select(n.class_id, n.sunday, s.first_name, s.last_name, d.student_id.is_not(None).label("done"))
+        .join(enrollments_t, e.class_id == n.class_id)
+        .join(students_t, s.id == e.student_id)
+        .outerjoin(homework_done_t, and_(d.newsletter_id == n.id, d.student_id == s.id))
+        .where(
+            n.homework.is_not(None),
+            n.sunday.between(since, newest_published()),
+            e.status == EnrollmentStatus.APPROVED,
+            s.family_id.is_not(None),
+        )
+        .order_by(func.lower(s.last_name), func.lower(s.first_name), s.id)
+    )
+    out: dict[tuple[int, date], dict[str, list[str]]] = {}
+    for r in await session.execute(stmt):
+        entry = out.setdefault((r.class_id, r.sunday), {"done": [], "not_yet": []})
+        entry["done" if r.done else "not_yet"].append(f"{r.first_name} {r.last_name}")
+    return out
 
 
 async def family_newsletters(session: AsyncSession, family_id: int, limit: int = 40) -> list[dict]:

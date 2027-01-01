@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ChartColumn, Download } from "lucide-react";
 import { reportsApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
-import { AttendanceByClass, Families, Learning, ReportCards, Section, TuitionAhead } from "../components/AnalyticsPanels";
+import { AttendanceByClass, Families, HomeworkTicks, Learning, ReportCards, Section, TuitionAhead } from "../components/AnalyticsPanels";
 import { ChecklistItems } from "../components/AfterClass";
 import { classColumn } from "../components/classColumn";
 import DataTable from "../components/DataTable";
@@ -63,6 +63,7 @@ export default function ReportsView({ notify }) {
           <>
             <ReportCards first={more.data.report_cards} notify={notify} />
             <Learning rows={more.data.learning} />
+            <HomeworkTicks rows={more.data.homework} />
           </>
         )}
         {tab === "enrollment" && (

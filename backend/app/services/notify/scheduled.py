@@ -9,7 +9,7 @@ from app.services.engine.checklist import remind_after_class
 from app.services.engine.enrollment_log import record_changes
 from app.services.engine.events import remind_helpers
 from app.services.engine.miss_you import remind_quiet_parents
-from app.services.engine.newsletter import email_newsletters, remind_teachers
+from app.services.engine.newsletter import email_newsletters, email_staff_copy, remind_teachers
 from app.services.engine.tuition import send_reminders, sync_charges
 from app.services.engine.tx import engine_tx
 
@@ -24,6 +24,7 @@ async def run_scheduled() -> None:
         remind_after_class,
         remind_teachers,
         email_newsletters,
+        email_staff_copy,
         send_absence_alerts,
         remind_helpers,
         remind_quiet_parents,

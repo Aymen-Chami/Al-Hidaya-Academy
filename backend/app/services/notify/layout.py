@@ -25,6 +25,7 @@ _BUTTONS = {
     "payment_not_found": ("Send a message", "messages"),
     "absence_alert": ("Report an absence", "absences"),
     "weekly_newsletter": ("Open the newsletter", "my-newsletter"),
+    "staff_newsletter": ("Open the newsletters", "newsletter"),
     "announcement": ("Open the app", "announcements"),
     "event_reminder": ("See the sign-up list", "events"),
     "event_cancelled": ("Open the app", "events"),
@@ -57,10 +58,12 @@ def _button(template: str, p: dict[str, Any]) -> str:
     )
 
 
-def _newsletter(p: dict[str, Any]) -> str:
-    parts = [to_html(f"Assalamu alaikum {p['first_name']},\n\nHere's what your children covered this week.")]
+def _newsletter(template: str, p: dict[str, Any]) -> str:
+    family = template == "weekly_newsletter"
+    who_for = "your children" if family else "every class"
+    parts = [to_html(f"Assalamu alaikum {p['first_name']},\n\nHere's what {who_for} covered this week.")]
     for c in p["classes"]:
-        who = " \u00b7 ".join(x for x in (c["teacher"], "for " + ", ".join(c["children"])) if x)
+        who = " \u00b7 ".join(x for x in (c["teacher"], c["children"] and "for " + ", ".join(c["children"])) if x)
         practice = ""
         if c["homework"]:
             practice = '<p style="margin:12px 0 4px;font-weight:bold">To practice</p>' + to_html(c["homework"])
@@ -70,14 +73,19 @@ def _newsletter(p: dict[str, Any]) -> str:
             f'<p style="margin:0 0 10px;font-size:14px;color:#55556a">{escape(c["period"])} \u00b7 {escape(who)}</p>'
             f"{to_html(c['covered'])}{practice}</div>"
         )
+    if p.get("value"):  # emails queued by an older version don't have it
+        idea = " On your Home page there's a question to ask your child and something small to try together."
+        parts.append(to_html(f"Our value this week: {p['value']}.{idea if family else ''}"))
+    if not family:
+        parts.append(to_html("Don't want this email? You can turn it off on the Newsletter page."))
     return "".join(parts)
 
 
 def render_html(template: str, p: dict[str, Any], subject: str, text: str) -> str:
     """`text` is the plain version without its signature."""
     title = p["title"] if template == "announcement" else _CODES.get(template, subject)
-    if template == "weekly_newsletter":
-        content = _newsletter(p)
+    if template in ("weekly_newsletter", "staff_newsletter"):
+        content = _newsletter(template, p)
     elif template == "announcement":
         content = to_html(p["body"], formatted=True)
         if "class_name" in p:

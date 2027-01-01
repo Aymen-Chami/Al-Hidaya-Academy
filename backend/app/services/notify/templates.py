@@ -165,6 +165,23 @@ def _weekly_newsletter(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _staff_newsletter(p: dict[str, Any]) -> tuple[str, str]:
+    parts = []
+    for c in p["classes"]:
+        practice = f"\nTo practice: {c['homework']}" if c["homework"] else ""
+        by = f" ({c['teacher']})" if c["teacher"] else ""
+        parts.append(f"{c['period']}: {c['name']}{by}\n{c['covered']}{practice}")
+    page = f"{get_settings().app_base_url}/#/newsletter"
+    return (
+        f"What every class covered: {p['sunday']}",
+        f"Assalamu alaikum {p['first_name']},\n\nHere's what every class covered on Sunday, {p['sunday']}. "
+        f"The value this week is: {p['value']}.\n\n"
+        + "\n\n".join(parts)
+        + f"\n\nDon't want this email? Turn it off on the Newsletter page: {page}"
+        + SIGNATURE,
+    )
+
+
 def _announcement(p: dict[str, Any]) -> tuple[str, str]:
     body = to_plain(p["body"])
     if "class_name" not in p:
@@ -305,6 +322,7 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "login_code": _login_code,
     "absence_alert": _absence_alert,
     "weekly_newsletter": _weekly_newsletter,
+    "staff_newsletter": _staff_newsletter,
     "announcement": _announcement,
     "removal_decided": _removal_decided,
     "payment_not_found": _payment_not_found,

@@ -25,11 +25,13 @@ from app.models import (
 from app.models.enums import ACTIVE_STATUSES, Role, TuitionPlan
 from app.services.engine.tuition import forecast
 from app.services.queries import reports, tuition
+from app.services.queries.newsletter import homework_ticks
 
 UNCHANGED_AFTER = timedelta(days=60)
 SLIPPING = 5  # percentage points under last quarter
 NEW_QUARTER = timedelta(days=21)  # until then, the report cards being finished are last quarter's
 MONTHS_AHEAD = 3
+HOMEWORK_WEEKS = timedelta(days=28)
 FEEDBACK = "Feedback: "  # as in src/views/MessagesView.jsx
 
 
@@ -154,6 +156,24 @@ async def learning(session: AsyncSession) -> list[dict]:
                 {**cls, "skill_id": skill_id, "skill": skill, "counts": counts}
                 | {"unset": unset, "unchanged": unchanged}
             )
+    return out
+
+
+async def homework(session: AsyncSession) -> list[dict]:
+    """Per class, how much of the homework of the last weeks was ticked by parents, and who ticked none."""
+    since = clock.school_today() - HOMEWORK_WEEKS
+    by_class: dict[int, list[dict]] = defaultdict(list)
+    for (class_id, _), ticks in (await homework_ticks(session, since)).items():
+        by_class[class_id].append(ticks)
+    out = []
+    for cls in await _classes(session):
+        weeks = by_class[cls["id"]]
+        if weeks:
+            done = [name for w in weeks for name in w["done"]]
+            everyone = {name: None for w in weeks for name in (*w["done"], *w["not_yet"])}
+            total = sum(len(w["done"]) + len(w["not_yet"]) for w in weeks)
+            none = sorted(name for name in everyone if name not in done)
+            out.append({**cls, "weeks": len(weeks), "done": len(done), "total": total, "none": none})
     return out
 
 

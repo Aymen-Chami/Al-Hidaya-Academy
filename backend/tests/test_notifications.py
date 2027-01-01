@@ -108,14 +108,15 @@ def test_every_template_renders():
         "hours": True,
         "left": ["Seerah: take attendance"],
         "visited": True,
+        "value": "Give Grace",
         "stars": [{"child": "Zaid", "stars": 1}],
     }
     digest = [{"name": "Seerah", "covered": "Badr", "homework": None, "teacher": "Aisha K."}]
     digest[0] |= {"period": "Period 2", "children": ["Zaid"]}
     for name in TEMPLATES:
-        subject, body = render(name, samples | ({"classes": digest} if name == "weekly_newsletter" else {}))
+        subject, body = render(name, samples | ({"classes": digest} if name.endswith("_newsletter") else {}))
         assert subject and body and "Al Hidayah" in body
-        params = samples | ({"classes": digest} if name == "weekly_newsletter" else {})
+        params = samples | ({"classes": digest} if name.endswith("_newsletter") else {})
         same_subject, same_body, html = render_email(name, params)
         assert (same_subject, same_body) == (subject, body) and "cid:" in html
         assert ("/#/" in html) != name.endswith("_code")  # a button, except where a code has to be typed

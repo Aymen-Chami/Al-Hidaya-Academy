@@ -183,7 +183,7 @@ without a refresh.
 ### Homework
 
 - The latest homework from each child's classes (from the newsletter, up to 13 days old) is on the parent's
-  Home with a box to tick. Ticks are per child, for the family only.
+  Home with a box to tick. Ticks are per child. The teacher and staff see them.
 
 ### Event sign-up sheets
 
@@ -260,6 +260,10 @@ without a refresh.
 
 - Teachers write one entry per class (so per period), due by the end of Monday. On Tuesday from 9 am, each family gets one email
   with only the classes their children hold an approved place in, labelled with period and child.
+- At the same time, the Principal and teachers with a class get one email with every class's newsletter, without
+  children's names. Each can turn theirs off on the Newsletter page (`users.newsletter_copy`).
+- Under each homework, its teacher and staff see which children's parents ticked it (`homework_ticks`). Reports > Learning
+  has the last four weeks by class. Parents are told this next to the boxes, and it isn't in any report card or rating.
 - Parents see newsletters and homework in the app from that same moment (`newest_published`), not before.
 - Entries written after that email are in the app only.
 

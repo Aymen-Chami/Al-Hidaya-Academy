@@ -9,7 +9,7 @@ from app.api.deps import CanTeachUser, CurrentUser, PrincipalUser, SessionDep, a
 from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import not_found
-from app.models import answers_t, assistant_questions_t
+from app.models import answers_t, assistant_questions_t, users_t
 from app.models.enums import ADMIN_ROLES, Role
 from app.schemas.communication import (
     AlertsOut,
@@ -22,6 +22,7 @@ from app.schemas.communication import (
     ClassNewsletterOut,
     CreatedOut,
     FamilyNewsletterOut,
+    NewsletterCopy,
     NewsletterIn,
     OversightOut,
     RecipientOut,
@@ -104,6 +105,17 @@ async def list_class_newsletters(
 async def put_newsletter(class_id: int, sunday: date, body: NewsletterIn, user: CanTeachUser) -> None:
     async with engine_tx() as tx:
         await save_newsletter(tx, actor(user), class_id, sunday, body.covered, body.homework or None)
+
+
+@router.get("/me/newsletter-copy")
+async def get_newsletter_copy(user: CanTeachUser) -> NewsletterCopy:
+    return NewsletterCopy(on=user.newsletter_copy)
+
+
+@router.put("/me/newsletter-copy", status_code=status.HTTP_204_NO_CONTENT)
+async def put_newsletter_copy(body: NewsletterCopy, user: CanTeachUser) -> None:
+    async with engine_tx() as tx:
+        await tx.session.execute(update(users_t).where(users_t.c.id == user.id).values(newsletter_copy=body.on))
 
 
 @router.get("/me/newsletters")

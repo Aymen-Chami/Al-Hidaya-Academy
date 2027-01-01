@@ -87,6 +87,15 @@ class NewsletterIn(Schema):
     homework: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
 
 
+class HomeworkTicksOut(Schema):
+    done: list[str]
+    not_yet: list[str]
+
+
+class NewsletterCopy(Schema):
+    on: bool
+
+
 class ClassNewsletterOut(Schema):
     id: int
     name: str
@@ -94,6 +103,7 @@ class ClassNewsletterOut(Schema):
     teacher: TeacherRef | None
     covered: str | None
     homework: str | None
+    ticks: HomeworkTicksOut | None  # once parents can see the homework
     updated_at: datetime | None
     missing: bool
 

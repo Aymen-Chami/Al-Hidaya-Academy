@@ -85,6 +85,36 @@ export function ReportCards({ first, notify }) {
 
 const LEVEL_NAMES = Object.values(LEVELS);
 
+// What parents ticked in the last four weeks. It's their word, and some forget to tick.
+export function HomeworkTicks({ rows }) {
+  return (
+    <Section title="Homework at home" subtitle="Ticked by parents in the last 4 weeks. Some families practice and forget to tick it." empty={rows.length === 0 && "Appears once teachers write homework in the newsletter."}>
+      <DataTable
+        label="Homework at home"
+        rows={rows}
+        rowLabel={(r) => r.name}
+        initialSort="name"
+        columns={[
+          classColumn,
+          {
+            key: "done",
+            label: "Ticked",
+            brief: true,
+            value: (r) => r.done / (r.total || 1),
+            render: (r) => (
+              <>
+                <strong>{r.total > 0 ? `${Math.round((100 * r.done) / r.total)}%` : "–"}</strong>
+                <span className="table__sub">{`${r.done} of ${r.total}, ${plural(r.weeks, "week")}`}</span>
+              </>
+            ),
+          },
+          { key: "none", label: "No tick at all", value: (r) => r.none.length, render: (r) => (r.none.length > 0 ? <Names names={r.none} label={plural(r.none.length, "child", "ren")} /> : "None") },
+        ]}
+      />
+    </Section>
+  );
+}
+
 export function Learning({ rows }) {
   const total = (r) => r.counts.reduce((a, b) => a + b, r.unset.length);
   const strong = (r) => (r.counts[2] + r.counts[3]) / total(r);

@@ -802,6 +802,42 @@ async def test_the_week_at_home_changes_on_tuesday_with_the_newsletter(app, at):
     assert mail["params"]["value"] == "Take Time to Grow"
 
 
+async def test_staff_see_who_ticked_the_homework_and_get_every_newsletter(app, at):
+    principal, fam, (one, _), ((cls, teacher), (_, other)) = await school(children=2, classes=2)
+    await f.create_user(Role.TEACHER)  # without a class: no email
+    at(2026, 10, 5)
+    body = {"covered": "Letters", "homework": "Read"}
+
+    async def ticks(user):
+        async with await f.login(app, user) as c:
+            rows = (await c.get(f"{V1}/newsletters", params={"sunday": SUNDAYS[0]})).json()
+            return {r["id"]: r["ticks"] for r in rows}
+
+    async with await f.login(app, teacher) as c:
+        await c.put(f"{V1}/newsletters/{cls}/{SUNDAYS[0]}", json=body)
+    assert (await ticks(teacher))[cls] is None  # parents don't see it yet
+    async with await f.login(app, other) as c:
+        assert (await c.get(f"{V1}/me/newsletter-copy")).json() == {"on": True}
+        assert (await c.put(f"{V1}/me/newsletter-copy", json={"on": False})).status_code == 204
+        assert (await c.get(f"{V1}/me/newsletter-copy")).json() == {"on": False}
+    at(2026, 10, 6)
+    for _ in range(2):
+        await run_scheduled()
+    mails = await f.outbox("staff_newsletter")
+    assert sorted(m["to_email"] for m in mails) == sorted([principal.email, teacher.email])
+    assert mails[0]["params"]["classes"][0]["children"] == []
+    async with await f.login(app, fam) as c:
+        h = next(h for h in (await c.get(f"{V1}/me/homework")).json() if h["student_id"] == one)
+        await c.put(f"{V1}/me/homework/{h['newsletter_id']}/{one}", json={"done": True})
+    for user in (teacher, principal):
+        got = (await ticks(user))[cls]
+        assert (len(got["done"]), len(got["not_yet"])) == (1, 1)
+    assert cls not in await ticks(other)
+    async with await f.login(app, principal) as c:
+        (row,) = (await c.get(f"{V1}/admin/analytics")).json()["homework"]
+    assert (row["id"], row["weeks"], row["done"], row["total"], len(row["none"])) == (cls, 1, 1, 2, 1)
+
+
 async def test_a_streak_survives_breaks_but_not_a_missed_school_week(app, at):
     _, fam, (kid,), ((cls, teacher),) = await school()
 
