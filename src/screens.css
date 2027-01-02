@@ -4128,7 +4128,7 @@ button.glance__card:hover,
   background: var(--color-surface-2);
 }
 
-.star-board__name span {
+.star-board__count {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -4138,8 +4138,23 @@ button.glance__card:hover,
   color: var(--color-gold);
 }
 
+.star-board {
+  display: flex;
+  flex-direction: column;
+}
+
+.star-board__bar {
+  display: contents; /* on a wide screen: badges, names, then the last star with Undo */
+}
+
+.star-board__chosen,
+.name-short {
+  display: none;
+}
+
 .star-board__last {
   display: flex;
+  order: 1;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
@@ -4231,9 +4246,58 @@ button.glance__card:hover,
 }
 
 @media (max-width: 600px) {
-  .value-picker,
   .badges:not(.badges--compact) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .star-board__bar {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    display: block;
+    margin: 0 calc(-1 * var(--space-2)) var(--space-3);
+    padding: var(--space-2);
+    background: var(--color-card);
+  }
+
+  .value-picker {
+    gap: 2px;
+    margin: 0;
+  }
+
+  .value-picker .value-picker__item {
+    position: relative;
+    padding: 3px;
+  }
+
+  .value-picker .value-picker__item span {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .star-board__chosen {
+    display: block;
+    margin-top: var(--space-1);
+    font-weight: 700;
+  }
+
+  .star-board__last {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    margin-top: 0;
+    font-size: var(--text-sm);
+    line-height: var(--leading-snug);
+  }
+
+  .name-full {
+    display: none;
+  }
+
+  .name-short {
+    display: inline;
   }
 
   .star-board__names {

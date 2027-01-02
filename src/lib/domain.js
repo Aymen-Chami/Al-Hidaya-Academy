@@ -30,6 +30,13 @@ export function plural(n, word, suffix = "s") {
 }
 
 export const fullName = (p) => (p ? `${p.first_name} ${p.last_name}` : "");
+// For small screens: "Hana A.", or the full name for two students who would look the same.
+export function shortNames(students) {
+  const short = (p) => `${p.first_name} ${p.last_name.charAt(0)}.`;
+  const count = {};
+  for (const s of students) count[short(s)] = (count[short(s)] ?? 0) + 1;
+  return new Map(students.map((s) => [s.student_id, count[short(s)] > 1 ? fullName(s) : short(s)]));
+}
 // For lists in alphabetical order, so the order is easy to see.
 export const listName = (p) => `${p.last_name}, ${p.first_name}`;
 

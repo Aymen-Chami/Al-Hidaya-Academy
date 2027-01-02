@@ -3,7 +3,7 @@ import { useState } from "react";
 import { House, Star, Undo2 } from "lucide-react";
 import { progressApi } from "../api/endpoints";
 import { cx } from "../lib/cx";
-import { formatDay, fullName, plural } from "../lib/domain";
+import { formatDay, fullName, plural, shortNames } from "../lib/domain";
 import { VALUES } from "../lib/values";
 import { ChartNumbers, ColumnChart } from "./Charts";
 import { ActionButton } from "./ui";
@@ -30,6 +30,7 @@ export function StarBoard({ classId, students, notify, reload }) {
   const [busy, setBusy] = useState(false);
   const chosen = VALUES.find((v) => v.value === value);
   const last = given.at(-1);
+  const short = shortNames(students);
   const now = (id) => given.filter((g) => g.value === value && g.students.includes(id)).length;
 
   const give = async (ids) => {
@@ -64,7 +65,22 @@ export function StarBoard({ classId, students, notify, reload }) {
         Give stars for our values
       </h2>
       <p className="panel__subtitle">{chosen ? `Tap each student who showed “${chosen.label}”. Every tap gives 1 star.` : "Choose the value you saw in class, then tap the students."}</p>
-      <ValuePicker value={value} onChange={setValue} />
+      {/* On a phone this stays at the top while the names scroll, so Undo is always there. */}
+      <div className="star-board__bar">
+        <ValuePicker value={value} onChange={setValue} />
+        {chosen && <p className="star-board__chosen">{chosen.label}</p>}
+        <p className="star-board__last" role="status">
+          {last && (
+            <>
+              {text}
+              <ActionButton className="btn btn--ghost btn--sm" busy={busy} disabled={!last.ids} onClick={undo}>
+                <Undo2 size={15} aria-hidden="true" />
+                Undo
+              </ActionButton>
+            </>
+          )}
+        </p>
+      </div>
       {chosen && (
         <div className="star-board__names">
           <button type="button" className="star-board__name star-board__name--all" onClick={() => give(students.map((s) => s.student_id))}>
@@ -72,9 +88,10 @@ export function StarBoard({ classId, students, notify, reload }) {
           </button>
           {students.map((s) => (
             <button key={s.student_id} type="button" className={cx("star-board__name", now(s.student_id) > 0 && "is-on")} aria-label={`1 star to ${fullName(s)}`} onClick={() => give([s.student_id])}>
-              {fullName(s)}
+              <span className="name-full">{fullName(s)}</span>
+              <span className="name-short">{short.get(s.student_id)}</span>
               {now(s.student_id) > 0 && (
-                <span>
+                <span className="star-board__count">
                   +{now(s.student_id)}
                   <Star size={14} fill="currentColor" aria-hidden="true" />
                 </span>
@@ -83,17 +100,6 @@ export function StarBoard({ classId, students, notify, reload }) {
           ))}
         </div>
       )}
-      <p className="star-board__last" role="status">
-        {last && (
-          <>
-            {text}
-            <ActionButton className="btn btn--ghost btn--sm" busy={busy} disabled={!last.ids} onClick={undo}>
-              <Undo2 size={15} aria-hidden="true" />
-              Undo
-            </ActionButton>
-          </>
-        )}
-      </p>
     </section>
   );
 }

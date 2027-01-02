@@ -10,6 +10,8 @@ import { starReason } from "../lib/values";
 import { ActionButton, ErrorState, Field, LoadingState } from "./ui";
 import { ValueBadges, WeeklyStars } from "./Values";
 
+const LINES_SHOWN = 5;
+
 export default function StudentReport({ studentId, notify, version = 0, onUndo, title }) {
   const today = toDay(new Date());
   const ranges = [schoolYear(today), ...schoolQuarters(today)];
@@ -85,7 +87,21 @@ function ClassReport({ c, comments }) {
   );
 }
 
+// Newest first. Parents see one line per day, value and teacher; staff see each entry, to take one back.
+function starsAndPrizes(r, each) {
+  const lines = new Map();
+  for (const s of r.stars) {
+    const key = each ? s.id : [toDay(new Date(s.created_at)), s.reason, s.teacher, s.class_name].join("|");
+    const line = lines.get(key);
+    if (line) Object.assign(line, { stars: line.stars + s.stars, created_at: line.created_at > s.created_at ? line.created_at : s.created_at });
+    else lines.set(key, { ...s, kind: "stars" });
+  }
+  return [...lines.values(), ...r.redemptions.map((x) => ({ ...x, kind: "redemptions" }))].sort((x, y) => y.created_at.localeCompare(x.created_at));
+}
+
 function ReportBody({ r, undo, busy }) {
+  const [all, setAll] = useState(false);
+  const list = starsAndPrizes(r, Boolean(undo));
   const { attendance: a, points: p, growth: g } = r;
   const Undo = ({ kind, entry }) =>
     undo && entry.can_undo ? (
@@ -139,31 +155,35 @@ function ReportBody({ r, undo, busy }) {
       <h3 className="report__heading">Stars and prizes</h3>
       <p className="muted">Every 5 stars make 1 point. Points can be exchanged for prizes in class.</p>
       <ul className="rows">
-        {[...r.stars.map((s) => ({ ...s, kind: "stars" })), ...r.redemptions.map((x) => ({ ...x, kind: "redemptions" }))]
-          .sort((x, y) => y.created_at.localeCompare(x.created_at))
-          .map((e) => (
-            <li key={`${e.kind}-${e.id}`} className="rows__item">
-              <div className="rows__main">
-                <p className="rows__title">
-                  {e.kind === "stars" ? (
-                    <>
-                      <span className="stars" role="img" aria-label={plural(e.stars, "star")}>
-                        {Array.from({ length: e.stars }, (_, i) => (
-                          <Star key={i} size={16} fill="currentColor" aria-hidden="true" />
-                        ))}
-                      </span>{" "}
-                      {starReason(e.reason)}
-                    </>
-                  ) : (
-                    `Prize: ${e.prize} (${plural(e.points, "point")} used)`
-                  )}
-                </p>
-                <p className="muted">{[e.teacher, e.class_name, formatDate(e.created_at)].filter(Boolean).join(" · ")}</p>
-              </div>
-              <Undo kind={e.kind} entry={e} />
-            </li>
-          ))}
+        {(all ? list : list.slice(0, LINES_SHOWN)).map((e) => (
+          <li key={`${e.kind}-${e.id}`} className="rows__item">
+            <div className="rows__main">
+              <p className="rows__title">
+                {e.kind === "stars" ? (
+                  <>
+                    <span className="stars" role="img" aria-label={plural(e.stars, "star")}>
+                      {e.stars > 5 && e.stars}
+                      {Array.from({ length: e.stars > 5 ? 1 : e.stars }, (_, i) => (
+                        <Star key={i} size={16} fill="currentColor" aria-hidden="true" />
+                      ))}
+                    </span>{" "}
+                    {starReason(e.reason)}
+                  </>
+                ) : (
+                  `Prize: ${e.prize} (${plural(e.points, "point")} used)`
+                )}
+              </p>
+              <p className="muted">{[e.teacher, e.class_name, formatDate(e.created_at)].filter(Boolean).join(" · ")}</p>
+            </div>
+            <Undo kind={e.kind} entry={e} />
+          </li>
+        ))}
       </ul>
+      {list.length > LINES_SHOWN && (
+        <button type="button" className="btn btn--link" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show the latest" : `Show all ${list.length}`}
+        </button>
+      )}
     </>
   );
 }
