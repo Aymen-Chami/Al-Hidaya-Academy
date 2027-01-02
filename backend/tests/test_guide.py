@@ -29,6 +29,7 @@ F, T, M, P = Role.FAMILY, Role.TEACHER, Role.MANAGEMENT, Role.PRINCIPAL
         (F, "how do I give a home star", "home-stars"),
         (F, "is there school next week, holidays", "calendar-parent"),
         (F, "register my daughter for a class", "sign-up-class"),
+        (F, "How do I register my child?", "register"),
         (T, "how do I take attendance", "attendance"),
         (T, "I made a mistake in attendance last Sunday", "attendance-fix"),
         (T, "how to give stars", "stars"),

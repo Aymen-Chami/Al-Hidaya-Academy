@@ -130,6 +130,24 @@
    "tip": null
   },
   {
+   "id": "register",
+   "roles": [
+    "family"
+   ],
+   "section": "Children and classes",
+   "title": "Register your child",
+   "words": "register registration enroll enrollment new join start family how",
+   "page": "children",
+   "steps": [
+    "Create your account with Sign up, and confirm your email with the code we send you.",
+    "Open My children. Under Add a child, type the name and press Add child.",
+    "Open Safety, and add allergies, emergency contacts and who may pick up.",
+    "Open Sign-up sheet, choose the child, and press Sign up for one class in each period.",
+    "The class shows Pending. You get an email when the Principal approves it. Then tuition appears under Payments."
+   ],
+   "tip": "If a class is full, press Join waitlist."
+  },
+  {
    "id": "add-child",
    "roles": [
     "family"
@@ -140,7 +158,7 @@
    "page": "children",
    "steps": [
     "Open My children.",
-    "Under Add a child, type the first and last name, then press Add.",
+    "Under Add a child, type the first and last name, then press Add child.",
     "Open Safety under the child's name, and fill in allergies and an emergency contact."
    ],
    "tip": null
