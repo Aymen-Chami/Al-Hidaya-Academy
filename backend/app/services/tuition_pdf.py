@@ -47,8 +47,8 @@ def render_tuition_pdf(report: dict, title: str) -> bytes:
         pdf.set_font("DejaVu", size=8)
         pdf.set_text_color(20)
         with pdf.table(
-            col_widths=(42, 52, 38, 18, 19, 20, 20, 20, 34),
-            text_align=("LEFT", "LEFT", "LEFT", "CENTER", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT"),
+            col_widths=(38, 50, 36, 34, 17, 18, 18, 18, 34),
+            text_align=("LEFT", "LEFT", "LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT"),
             line_height=4.4,
             padding=1,
             headings_style=HEADINGS,
@@ -58,10 +58,10 @@ def render_tuition_pdf(report: dict, title: str) -> bytes:
                 f = c["family"]
                 table.row(
                     (
-                        f"{f['first_name']} {f['last_name']}",
+                        f"{f['last_name']}, {f['first_name']}",
                         "\n".join(v for v in (f["email"], f["phone"]) if v),
                         f"{c['label']}\n{PLANS[c['plan']]}",
-                        str(c["children"]),
+                        c["child_names"] or str(c["children"]),
                         c["status"].capitalize(),
                         usd(c["amount_cents"]),
                         usd(c["paid_cents"]),

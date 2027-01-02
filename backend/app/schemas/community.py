@@ -1,10 +1,11 @@
-from datetime import date
-from typing import Annotated, Self
+from datetime import date, datetime
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
-from app.models.enums import EventKind, ItemKind, Period
+from app.models.enums import EventKind, ItemKind, Period, Role, StarReason
 from app.schemas.common import Schema
+from app.schemas.progress import GrowthValue
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Details = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
@@ -184,6 +185,15 @@ class ChildRef(Schema):
     email: str | None
 
 
+class FollowedUpOut(Schema):
+    student_id: int
+    first_name: str
+    last_name: str
+    note: str | None
+    by: str | None
+    done_at: datetime
+
+
 class FollowUpOut(ChildRef):
     absences_in_row: int
     rate: int | None  # this quarter, once there are enough days to say
@@ -224,13 +234,92 @@ class LateOut(Schema):
     marks: int
 
 
+class PortalPersonOut(Schema):
+    id: int
+    first_name: str
+    last_name: str
+    role: Role
+    last_at: datetime | None
+    days: int  # of the last 30
+    visits: int  # in them
+    reminded: date | None  # the latest "we miss you" email
+
+
+class PortalWeekOut(Schema):
+    sunday: date
+    role: Role
+    people: int
+
+
+class PortalSettingsIn(Schema):
+    miss_you_days: Literal[7, 14] | None  # parents away this long get a friendly email; None = nobody
+
+
+class PortalUseOut(Schema):
+    since: date | None  # the first day counted
+    miss_you_days: int | None
+    people: list[PortalPersonOut]
+    weeks: list[PortalWeekOut]
+
+
+class ChecklistEntryOut(Schema):
+    key: str  # attendance, stars, progress, newsletter, hours, or own: one the Principal added
+    label: str
+    done: bool
+
+
+class ChecklistClassOut(Schema):
+    id: int
+    name: str
+    period: Period
+    items: list[ChecklistEntryOut]
+
+
+class ChecklistGeneralOut(ChecklistEntryOut):
+    id: int | None  # set for the ones teachers tick themselves
+
+
+class MyChecklistOut(Schema):
+    day: date
+    off: str | None
+    classes: list[ChecklistClassOut]
+    general: list[ChecklistGeneralOut]
+
+
+class ChecklistItemIn(Schema):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class ChecklistItemOut(Schema):
+    id: int
+    name: str
+
+
+class TickIn(Schema):
+    day: date
+    done: bool
+
+
+class FollowUpDoneIn(Schema):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+
+
 class TeacherWorkOut(Schema):
     id: int
     name: str
-    attendance_done: int
+    attendance_done: int  # all marked on the day itself
     attendance_due: int
-    newsletters_done: int
+    students: int
+    starred: int  # of them, given stars in these days
+    updated: int  # of them, with a new level or comment
+    checklist_done: int  # hours and the Principal's own lines; the rest has its own share
+    checklist_due: int
+    score: int | None  # the average of the shares with something due, out of 100
+    left: list[str]  # open on the checklist of the last school day
+    newsletters_done: int  # before families got it
     newsletters_due: int
+    answers_done: int  # parents answered within two days
+    answers_due: int
     typical_hours: float | None
     waiting: int
 
@@ -248,3 +337,172 @@ class ReportsOut(Schema):
     late: list[LateOut]
     enrollment: list[MonthChangeOut]
     teachers: list[TeacherWorkOut] | None  # the Principal only
+
+
+class _ClassRow(Schema):
+    id: int
+    name: str
+    period: Period
+    teacher: str | None
+
+
+class ReportCardClassOut(_ClassRow):
+    students: int
+    skills: int  # 0: the teacher hasn't said what the class works on
+    missing_levels: list[str]
+    missing_comments: list[str]
+
+
+class QuarterChoiceOut(Schema):
+    number: int
+    label: str
+
+
+class ReportCardsOut(Schema):
+    number: int
+    label: str
+    quarters: list[QuarterChoiceOut]
+    classes: list[ReportCardClassOut]
+
+
+class LearningOut(_ClassRow):
+    skill_id: int
+    skill: str
+    counts: list[int]  # Starting, Developing, On track, Mastered
+    unset: list[str]
+    unchanged: list[str]  # at the same level for two months, and not mastered
+
+
+class HomeworkReportOut(_ClassRow):
+    weeks: int  # newsletters with homework in the last four weeks
+    done: int  # ticks by parents
+    total: int
+    none: list[str]  # children without any
+
+
+class _RateOut(Schema):
+    rate: int | None
+    last_rate: int | None
+    days: int
+    slipping: bool
+
+
+class PeriodRateOut(_RateOut):
+    period: Period
+
+
+class ClassRateOut(_ClassRow, _RateOut):
+    low: list[str]
+
+
+class AttendanceReportOut(Schema):
+    label: str
+    last_label: str | None
+    low_percent: int
+    periods: list[PeriodRateOut]
+    classes: list[ClassRateOut]
+
+
+class MonthAheadOut(Schema):
+    month: date
+    monthly_cents: int
+    quarterly_cents: int
+    paid_cents: int
+
+
+class TuitionAheadOut(Schema):
+    months: list[MonthAheadOut]
+    due_bills: int  # this school year, due before today
+    paid_on_time: int
+    discount_cents: int
+    free_children: int
+
+
+class TopicOut(Schema):
+    topic: str
+    count: int
+    waiting: int
+
+
+class FamiliesReportOut(Schema):
+    parents: int
+    not_signed_up: list[str]
+    no_child: list[str]
+    no_class: list[str]
+    no_account: list[str]
+    feedback: list[TopicOut] | None  # the Principal only
+
+
+class AnalyticsOut(Schema):
+    report_cards: ReportCardsOut
+    learning: list[LearningOut]
+    homework: list[HomeworkReportOut]
+    attendance: AttendanceReportOut
+    tuition: TuitionAheadOut | None  # the Principal only
+    families: FamiliesReportOut
+
+
+class ValueWeekIn(Schema):
+    value: GrowthValue | None  # None: whose turn it is
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+
+
+class ValueWeekOut(Schema):
+    sunday: date
+    value: StarReason
+    chosen: bool
+    note: str | None
+    turn: int
+
+
+class HomeStarIn(Schema):
+    given: bool
+
+
+class HomeStarOut(Schema):
+    day: date
+    value: StarReason
+
+
+class WeekClassOut(Schema):
+    id: int
+    name: str
+    covered: str | None
+
+
+class ValueCountOut(Schema):
+    value: StarReason
+    stars: int
+
+
+class WeekChildOut(Schema):
+    student_id: int
+    first_name: str
+    classes: list[WeekClassOut]
+    stars: list[ValueCountOut]  # from class, since that Sunday
+    home: list[HomeStarOut]  # this calendar week
+
+
+class WeekTeacherOut(Schema):
+    id: int
+    name: str
+    thanked: bool
+
+
+class StreakOut(Schema):
+    weeks: int
+    this_week: bool
+
+
+class FamilyWeekOut(Schema):
+    sunday: date
+    today: date
+    value: ValueWeekOut
+    children: list[WeekChildOut]
+    teachers: list[WeekTeacherOut]
+    streak: StreakOut
+
+
+class ThanksOut(Schema):
+    name: str
+    created_at: datetime

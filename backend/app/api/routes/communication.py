@@ -1,15 +1,16 @@
 """Messages, the weekly newsletter, the parents' assistant, and the menu badges."""
 
 from datetime import date, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, status
-from sqlalchemy import delete, insert, select, update
+from fastapi import APIRouter, Query, status
+from sqlalchemy import and_, delete, insert, select, update
 
 from app.api.deps import CanTeachUser, CurrentUser, PrincipalUser, SessionDep, actor
 from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import not_found
-from app.models import answers_t, assistant_questions_t
+from app.models import answers_t, assistant_questions_t, users_t
 from app.models.enums import ADMIN_ROLES, Role
 from app.schemas.communication import (
     AlertsOut,
@@ -22,15 +23,18 @@ from app.schemas.communication import (
     ClassNewsletterOut,
     CreatedOut,
     FamilyNewsletterOut,
+    GuideOut,
+    NewsletterCopy,
     NewsletterIn,
     OversightOut,
     RecipientOut,
+    RemovedOut,
     ReplyIn,
     ThreadDetailOut,
     ThreadIn,
     ThreadOut,
 )
-from app.services import assistant
+from app.services import assistant, guide
 from app.services.engine import messages as engine
 from app.services.engine.newsletter import last_sunday, save_newsletter
 from app.services.engine.tuition import days_before
@@ -40,6 +44,7 @@ from app.services.queries.newsletter import family_newsletters, newsletter_statu
 from app.services.queries.school import removal_requests
 
 router = APIRouter(tags=["communication"])
+ASKED_SHOWN = 100
 
 # ---------------------------------------------------------------- messages
 
@@ -80,6 +85,13 @@ async def reply(thread_id: int, body: ReplyIn, user: CurrentUser) -> None:
         await engine.reply(tx, actor(user), thread_id, body.body)
 
 
+@router.post("/messages/{thread_id}/settle", status_code=status.HTTP_204_NO_CONTENT)
+async def settle(thread_id: int, user: CurrentUser) -> None:
+    """The last messages need no answer, such as a "Thank you!"."""
+    async with engine_tx() as tx:
+        await engine.settle(tx, actor(user), thread_id)
+
+
 # ---------------------------------------------------------------- newsletter
 
 
@@ -99,6 +111,17 @@ async def put_newsletter(class_id: int, sunday: date, body: NewsletterIn, user: 
         await save_newsletter(tx, actor(user), class_id, sunday, body.covered, body.homework or None)
 
 
+@router.get("/me/newsletter-copy")
+async def get_newsletter_copy(user: CanTeachUser) -> NewsletterCopy:
+    return NewsletterCopy(on=user.newsletter_copy)
+
+
+@router.put("/me/newsletter-copy", status_code=status.HTTP_204_NO_CONTENT)
+async def put_newsletter_copy(body: NewsletterCopy, user: CanTeachUser) -> None:
+    async with engine_tx() as tx:
+        await tx.session.execute(update(users_t).where(users_t.c.id == user.id).values(newsletter_copy=body.on))
+
+
 @router.get("/me/newsletters")
 async def my_newsletters(user: CurrentUser, session: SessionDep) -> list[FamilyNewsletterOut]:
     return [FamilyNewsletterOut.model_validate(n) for n in await family_newsletters(session, user.id)]
@@ -109,18 +132,34 @@ async def my_newsletters(user: CurrentUser, session: SessionDep) -> list[FamilyN
 
 @router.post("/assistant/ask")
 async def ask_assistant(body: AskIn, user: CurrentUser, session: SessionDep) -> AskOut:
-    return AskOut.model_validate(await assistant.ask(session, user.id, body.question))
+    return AskOut.model_validate(await assistant.ask(session, user.id, user.role, body.question))
+
+
+@router.get("/guide")
+async def get_guide(user: CurrentUser) -> GuideOut:
+    """How to do everything in the portal, for this person's role."""
+    return GuideOut.model_validate(guide.guide_for(user.role))
 
 
 @router.get("/assistant/answers")
 async def manage_answers(user: PrincipalUser, session: SessionDep) -> AssistantAdminOut:
-    """The approved answers, and the last questions people asked (without who asked)."""
+    """The approved answers, and the last questions people asked, with who asked."""
     answers = await session.execute(select(answers_t).order_by(answers_t.c.id))
-    asked = await session.execute(select(assistant_questions_t).order_by(assistant_questions_t.c.id.desc()).limit(50))
+    q, u = assistant_questions_t.c, users_t.c
+    stmt = (
+        select(assistant_questions_t, u.first_name, u.last_name, u.role)
+        .outerjoin(users_t, and_(u.id == q.user_id, q.named))
+        .order_by(q.id.desc())
+        .limit(ASKED_SHOWN)
+    )
+    asked = [
+        {**r, "by": {"name": f"{r['first_name']} {r['last_name']}", "role": r["role"]} if r["role"] else None}
+        for r in (await session.execute(stmt)).mappings()
+    ]
     return AssistantAdminOut(
         ai_connected=bool(get_settings().openai_api_key),
         answers=[AnswerOut.model_validate(dict(r)) for r in answers.mappings()],
-        asked=[AskedOut.model_validate(dict(r)) for r in asked.mappings()],
+        asked=[AskedOut.model_validate(r) for r in asked],
     )
 
 
@@ -149,6 +188,26 @@ async def delete_answer(answer_id: int, user: PrincipalUser) -> None:
         if not (await tx.session.execute(delete(answers_t).where(answers_t.c.id == answer_id))).rowcount:
             raise not_found("Answer")
         tx.audit(actor(user), "answer.deleted", "answer", answer_id)
+
+
+@router.delete("/assistant/questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_question(question_id: int, user: PrincipalUser) -> None:
+    async with engine_tx() as tx:
+        stmt = delete(assistant_questions_t).where(assistant_questions_t.c.id == question_id)
+        if not (await tx.session.execute(stmt)).rowcount:
+            raise not_found("Question")
+        tx.audit(actor(user), "question.deleted", "question", question_id)
+
+
+@router.delete("/assistant/questions")
+async def delete_old_questions(user: PrincipalUser, older_than_days: Annotated[int, Query(ge=0, le=365)]) -> RemovedOut:
+    """Everything asked before that many days ago; 0 removes them all."""
+    async with engine_tx() as tx:
+        before = clock.utcnow() - timedelta(days=older_than_days)
+        stmt = delete(assistant_questions_t).where(assistant_questions_t.c.created_at <= before)
+        removed = (await tx.session.execute(stmt)).rowcount
+        tx.audit(actor(user), "questions.deleted", "question", None, count=removed, older_than_days=older_than_days)
+    return RemovedOut(removed=removed)
 
 
 # ---------------------------------------------------------------- badges

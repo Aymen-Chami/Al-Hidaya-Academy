@@ -30,6 +30,21 @@ export function plural(n, word, suffix = "s") {
 }
 
 export const fullName = (p) => (p ? `${p.first_name} ${p.last_name}` : "");
+// For small screens: "Hana A.", or the full name for two students who would look the same.
+export function shortNames(students) {
+  const short = (p) => `${p.first_name} ${p.last_name.charAt(0)}.`;
+  const count = {};
+  for (const s of students) count[short(s)] = (count[short(s)] ?? 0) + 1;
+  return new Map(students.map((s) => [s.student_id, count[short(s)] > 1 ? fullName(s) : short(s)]));
+}
+// For lists in alphabetical order, so the order is easy to see.
+export const listName = (p) => `${p.last_name}, ${p.first_name}`;
+
+// The students whose name contains what was typed (at least two letters).
+export const matchStudents = (students, query) => {
+  const q = query.trim().toLowerCase();
+  return q.length < 2 ? [] : (students ?? []).filter((s) => fullName(s).toLowerCase().includes(q));
+};
 
 // "Aisha Khan" -> ["Aisha", "Khan"]; "Mary Ann Lee" -> ["Mary Ann", "Lee"].
 export function splitName(value) {
@@ -53,6 +68,17 @@ export const toDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d
 export function lastSunday(now = new Date()) {
   return toDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()));
 }
+
+// Days as "2027-01-31", without time zones getting in the way.
+const parts = (day) => day.split("-").map(Number);
+export const addDays = (day, n) => {
+  const [y, m, d] = parts(day);
+  return toDay(new Date(y, m - 1, d + n));
+};
+export const dayOfWeek = (day) => {
+  const [y, m, d] = parts(day);
+  return new Date(y, m - 1, d).getDay(); // 0 = Sunday
+};
 
 // The school year runs September to August. Starting points only: the report's dates can be changed.
 const QUARTER_NAMES = ["First quarter", "Second quarter", "Third quarter", "Fourth quarter"];
@@ -115,7 +141,6 @@ export const CHARGE_STATUS = {
 
 // Skill levels, 1 to 4 (the PDF report uses the same words).
 export const LEVELS = { 1: "Starting", 2: "Developing", 3: "On track", 4: "Mastered" };
-export const STAR_REASONS = { behavior: "Behavior", classwork: "Class work" };
 export const STARS_PER_POINT = 5;
 
 // 0.4 -> "under 1 hour", 5.2 -> "5 hours", 60 -> "3 days"

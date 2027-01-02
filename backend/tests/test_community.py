@@ -5,11 +5,11 @@ from datetime import UTC, date, datetime
 
 import pytest
 from pypdf import PdfReader
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db.session import get_db
-from app.models import attendance_t, enrollment_changes_t
-from app.models.enums import Role
+from app.models import attendance_t, enrollment_changes_t, users_t
+from app.models.enums import Period, Role
 from app.services.calendar_ics import render_ics
 from app.services.engine import enrollments, people
 from app.services.engine.enrollment_log import record_changes
@@ -192,9 +192,10 @@ async def test_a_new_school_year_starts_without_last_years_news_and_joiners(app,
     async with await f.login(app, teacher) as c:
         body = {"covered": "Last year", "homework": "Read"}
         assert (await c.put(f"{V1}/newsletters/{cls}/{SUNDAYS[0]}", json=body)).is_success
+    at(2026, 10, 6)
     async with await f.login(app, fam) as c:
         assert len((await c.get(f"{V1}/me/newsletters")).json()) == len((await c.get(f"{V1}/me/homework")).json()) == 1
-    at(2026, 10, 5)
+    at(2026, 10, 7)
     async with await f.login(app, principal) as c:
         assert (await c.post(f"{V1}/admin/year-reset", json={"confirm": True})).status_code == 201
         assert (await c.post(f"{V1}/admin/classes/{cls}/enrollments", json={"student_id": kid})).is_success
@@ -237,7 +238,7 @@ def test_calendar_text_is_escaped_and_folded():
 async def test_homework_is_ticked_per_child(app, at):
     _, fam, (one, two), ((cls, teacher),) = await school(children=2)
     stranger = await f.create_user()
-    at(2026, 10, 5)
+    at(2026, 10, 6)
     async with await f.login(app, teacher) as c:
         for sunday, homework in (("2026-09-27", "Old"), (SUNDAYS[0], "Practice Al-Fatiha")):
             body = {"covered": "Letters", "homework": homework}
@@ -488,6 +489,200 @@ async def test_follow_up_counts_absences_in_a_row_without_the_excused_ones(app, 
     assert (await insights(app, principal))["follow_up"] == []
 
 
+async def test_a_finished_follow_up_comes_back_only_after_a_new_absence(app, at):
+    principal, _, (kid,), ((cls, teacher),) = await school()
+    at(2026, 10, 19)
+    for day in SUNDAYS[:3]:
+        await mark(app, teacher, cls, day, **{f"s{kid}": "absent"})
+    url = f"{V1}/admin/follow-ups/{kid}"
+    async with await f.login(app, principal) as c:
+        assert len((await insights(app, principal))["follow_up"]) == 1
+        assert (await c.put(url, json={"note": "Back from a trip on Sunday"})).status_code == 204
+        got = await insights(app, principal)
+        assert got["follow_up"] == [] and got["followed_up"][0]["note"] == "Back from a trip on Sunday"
+        await c.delete(url)
+        got = await insights(app, principal)
+        assert len(got["follow_up"]) == 1 and got["followed_up"] == []
+        await c.put(url, json={})
+        assert (await c.put(f"{V1}/admin/follow-ups/999999", json={})).status_code == 404
+    at(2026, 10, 26)
+    assert (await insights(app, principal))["follow_up"] == []
+    await mark(app, teacher, cls, SUNDAYS[3], **{f"s{kid}": "absent"})
+    assert len((await insights(app, principal))["follow_up"]) == 1
+
+
+# ---------------------------------------------------------------- the checklist and the teachers' rating
+
+
+async def checklist_of(app, teacher):
+    async with await f.login(app, teacher) as c:
+        got = (await c.get(f"{V1}/me/checklist")).json()
+        return got, {i["key"]: i["done"] for x in got["classes"] for i in x["items"]}
+
+
+async def test_the_checklist_ticks_itself_and_one_email_lists_the_rest(app, at):
+    principal, _, (one, two), ((cls, teacher),) = await school(children=2)
+    at(2026, 10, 3)
+    async with await f.login(app, principal) as boss:
+        item = (await boss.post(f"{V1}/admin/checklist-items", json={"name": "Clean the room"})).json()["id"]
+        await boss.put(f"{V1}/timesheets/{teacher.id}/access", json={"enabled": True})
+    at(2026, 10, 4, hour=22)  # Sunday, 3 pm
+    await run_scheduled()
+    assert await f.outbox("after_class") == []  # school didn't meet
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{one}": "on_time"})
+    assert (await checklist_of(app, teacher))[1]["attendance"] is False  # one child isn't marked
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{two}": "absent"})
+    at(2026, 10, 4, hour=20)
+    await run_scheduled()
+    assert await f.outbox("after_class") == []  # not before 2 pm
+    at(2026, 10, 4, hour=22)
+    for _ in range(2):
+        await run_scheduled()
+    (mail,) = await f.outbox("after_class")
+    assert mail["to_email"] == teacher.email and mail["params"]["hours"] is True
+    assert "Clean the room" in mail["params"]["left"] and len(mail["params"]["left"]) == 4
+    async with await f.login(app, teacher) as c:
+        body = {"student_ids": [one, two], "stars": 1, "reason": "grace"}
+        assert len((await c.post(f"{V1}/progress/classes/{cls}/stars", json=body)).json()["ids"]) == 2
+        await c.post(f"{V1}/progress/classes/{cls}/students/{one}/comments", json={"body": "Kind today"})
+        await c.put(f"{V1}/newsletters/{cls}/{SUNDAYS[0]}", json={"covered": "Letters"})
+        await c.post(f"{V1}/me/timesheet", json={"day": SUNDAYS[0], "minutes": 90})
+        for _ in range(2):
+            r = await c.put(f"{V1}/me/checklist/{item}", json={"day": SUNDAYS[0], "done": True})
+            assert r.status_code == 204
+        for day in ("2026-10-05", "2026-09-13", SUNDAYS[1]):
+            r = await c.put(f"{V1}/me/checklist/{item}", json={"day": day, "done": True})
+            assert r.json()["error"]["code"] == "INVALID_DAY"
+    got, done = await checklist_of(app, teacher)
+    assert all(done.values()) and [(i["key"], i["done"]) for i in got["general"]] == [("hours", True), ("own", True)]
+    async with await f.login(app, principal) as boss:
+        (t,) = (await boss.get(f"{V1}/admin/reports")).json()["teachers"]
+        assert (t["starred"], t["updated"], t["students"], t["left"]) == (2, 1, 2, [])
+        # Attendance, stars and the newsletter are done, half have a comment; hours and the room aren't due yet.
+        assert (t["newsletters_done"], t["newsletters_due"], t["checklist_due"], t["score"]) == (1, 1, 0, 88)
+        at(2026, 10, 6)
+        (t,) = (await boss.get(f"{V1}/admin/reports")).json()["teachers"]
+        assert (t["checklist_done"], t["checklist_due"], t["score"]) == (2, 2, 90)
+        assert (await boss.delete(f"{V1}/admin/checklist-items/{item}")).status_code == 204
+        assert (await boss.delete(f"{V1}/admin/checklist-items/{item}")).status_code == 404
+
+
+async def test_who_uses_the_portal_and_how_often(app, at):
+    principal, fam, _, ((_, teacher),) = await school()
+    async with await f.login(app, teacher) as c:
+        for day, hour in ((1, 16), (1, 20), (4, 20), (4, 20)):  # two visits, then one looked at twice
+            at(2026, 10, day, hour=hour)
+            assert (await c.post(f"{V1}/me/visit")).status_code == 204
+    at(2026, 11, 2)
+    async with await f.login(app, principal) as c:
+        got = (await c.get(f"{V1}/admin/portal-use")).json()
+    people = {p["id"]: p for p in got["people"]}
+    assert got["since"] == "2026-10-01"
+    assert (people[teacher.id]["days"], people[teacher.id]["visits"]) == (1, 1)  # October 1 is over 30 days ago
+    assert people[teacher.id]["last_at"].startswith("2026-10-04")
+    assert (people[fam.id]["last_at"], people[fam.id]["days"]) == (None, 0)
+    assert [(w["sunday"], w["people"]) for w in got["weeks"]] == [("2026-09-27", 1), ("2026-10-04", 1)]
+
+
+async def test_parents_who_stay_away_get_a_kind_email_three_times_at_most(app, at):
+    principal, fam, (kid,), ((cls, teacher),) = await school()
+    never, other_kid = await f.create_child()
+    await f.sign_up(never, other_kid, cls)
+    await f.create_child()  # not in a class: no email
+    async with get_db().sessionmaker() as session, session.begin():
+        await session.execute(update(users_t).values(created_at=datetime(2026, 9, 1, tzinfo=UTC)))
+    here = await f.login(app, fam)
+    async with here:
+        assert (await here.post(f"{V1}/me/visit")).status_code == 204  # Thursday, October 1
+
+    async def emails(*ymd, hour=25):
+        at(*ymd[:2], ymd[2] + hour // 24, hour=hour % 24)  # 25:00 UTC is 6 pm at the school
+        await run_scheduled()
+        return sorted(m["to_email"] for m in await f.outbox("miss_you"))
+
+    for day in ("2026-10-11", "2026-10-25", "2026-11-08", "2026-11-22"):
+        at(2026, 11, 23)
+        await mark(app, teacher, cls, day, **{f"s{kid}": "on_time"})
+    assert await emails(2026, 10, 15) == []  # off until the Principal turns it on
+    async with await f.login(app, principal) as c:
+        assert (await c.put(f"{V1}/admin/portal-use", json={"miss_you_days": 3})).status_code == 422
+        assert (await c.put(f"{V1}/admin/portal-use", json={"miss_you_days": 14})).status_code == 204
+    async with await f.login(app, teacher) as c:
+        await c.post(f"{V1}/progress/classes/{cls}/stars", json={"student_ids": [kid], "stars": 2, "reason": "grace"})
+    both = sorted([fam.email, never.email])
+    assert await emails(2026, 10, 14) == []  # a Wednesday
+    assert await emails(2026, 10, 15, hour=22) == []  # not yet evening
+    assert await emails(2026, 10, 15) == both
+    (mail,) = [m for m in await f.outbox("miss_you") if m["to_email"] == fam.email]
+    assert mail["params"]["visited"] and mail["params"]["stars"][0]["stars"] == 2
+    assert len(await emails(2026, 10, 22)) == 2
+    async with await f.login(app, fam) as c:
+        await c.post(f"{V1}/me/visit")  # back again on October 22
+    assert len(await emails(2026, 10, 29)) == 3  # only the one still away
+    assert len(await emails(2026, 11, 12)) == 5
+    assert len(await emails(2026, 11, 26)) == 6  # the other one has had three in a row
+    assert len(await emails(2026, 12, 17)) == 6  # a school break
+    async with await f.login(app, principal) as c:
+        got = (await c.get(f"{V1}/admin/portal-use")).json()
+    assert got["miss_you_days"] == 14
+    assert {p["id"]: p["reminded"] for p in got["people"]}[never.id] == "2026-11-12"
+
+
+async def test_attendance_counts_when_taken_on_the_day_and_teachers_see_only_their_own_rating(app, at):
+    _, fam, (one, two), ((cls, teacher), (late_cls, late)) = await school(children=2, classes=2)
+
+    async def mine(user):
+        async with await f.login(app, user) as c:
+            return (await c.get(f"{V1}/me/rating")).json()
+
+    at(2026, 10, 3)
+    async with await f.login(app, fam) as c:
+        body = {"student_id": two, "day": SUNDAYS[0], "note": "Travel"}
+        assert (await c.post(f"{V1}/me/absences", json=body)).status_code == 204
+    at(2026, 10, 4)
+    await run_scheduled()  # the reported absence is marked by the app
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{one}": "absent"})
+    got = await mine(late)
+    assert (got["attendance_done"], got["attendance_due"]) == (0, 0)  # the day isn't over
+    at(2026, 10, 5)
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{one}": "tardy"})  # a correction keeps it in time
+    await mark(app, late, late_cls, SUNDAYS[0], **{f"s{one}": "on_time"})
+    for user, done in ((teacher, 1), (late, 0)):
+        got = await mine(user)
+        assert (got["id"], got["attendance_done"], got["attendance_due"]) == (user.id, done, 1)
+    assert await mine(await f.create_user(Role.TEACHER)) is None
+
+
+async def test_late_newsletters_and_late_answers_lower_the_rating(app, at):
+    principal, fam, (kid,), ((cls, teacher),) = await school()
+
+    async def rating():
+        async with await f.login(app, principal) as c:
+            (t,) = (await c.get(f"{V1}/admin/reports")).json()["teachers"]
+            return t["newsletters_done"], t["newsletters_due"], t["answers_done"], t["answers_due"], t["score"]
+
+    at(2026, 10, 4)
+    await mark(app, teacher, cls, SUNDAYS[0], **{f"s{kid}": "on_time"})
+    async with await f.login(app, fam) as p:
+        body = {"kind": "teacher", "teacher_id": teacher.id, "subject": "Hello", "body": "How is he doing?"}
+        threads = [(await p.post(f"{V1}/messages", json=body)).json()["id"] for _ in range(2)]
+    at(2026, 10, 6, hour=15)  # 8 am on Tuesday: neither is due yet
+    assert await rating() == (0, 0, 0, 0, 33)
+    async with await f.login(app, teacher) as c:
+        assert (await c.post(f"{V1}/messages/{threads[0]}/replies", json={"body": "Well!"})).status_code == 204
+    at(2026, 10, 6, hour=21)
+    async with await f.login(app, teacher) as c:
+        await c.put(f"{V1}/newsletters/{cls}/{SUNDAYS[0]}", json={"covered": "Letters"})  # after families got theirs
+    assert await rating() == (0, 1, 1, 2, 30)
+
+
+async def test_a_teacher_without_school_days_has_no_rating(app, at):
+    principal, _, _, _ = await school()
+    async with await f.login(app, principal) as c:
+        (t,) = (await c.get(f"{V1}/admin/reports")).json()["teachers"]
+    assert (t["score"], t["attendance_due"], t["left"]) == (None, 0, [])
+
+
 async def test_missing_safety_and_tuition_on_home(app, at):
     principal, fam, charge = await billed(app)
     manager = await f.create_user(Role.MANAGEMENT)
@@ -510,7 +705,12 @@ async def test_reports_page(app, at):
     assert [(s["id"], s["students"], s["waitlist"]) for s in got["seats"]] == [(cls, 1, 0)]
     assert [(x["tardy"], x["marks"]) for x in got["late"]] == [(1, 1)]
     (t,) = got["teachers"]
-    assert (t["attendance_done"], t["attendance_due"], t["newsletters_done"], t["newsletters_due"]) == (1, 1, 0, 1)
+    assert (t["attendance_done"], t["attendance_due"], t["newsletters_done"], t["newsletters_due"]) == (
+        0,
+        1,
+        0,
+        1,
+    )  # taken on Thursday
     async with await f.login(app, await f.create_user(Role.MANAGEMENT)) as c:
         assert (await c.get(f"{V1}/admin/reports")).json()["teachers"] is None
 
@@ -544,3 +744,167 @@ async def test_enrollment_changes_ignore_the_first_list_and_the_yearly_reset(app
     async with get_db().sessionmaker() as session:
         rows = (await session.execute(select(enrollment_changes_t.c.counted))).scalars().all()
     assert rows.count(False) == 2
+
+
+# ---------------------------------------------------------------- the week at home
+
+
+async def test_the_week_at_home_changes_on_tuesday_with_the_newsletter(app, at):
+    principal, fam, (kid,), ((cls, teacher),) = await school()
+    stranger, other_kid = await f.create_child()
+    at(2027, 1, 3)
+    async with await f.login(app, teacher) as c:
+        await c.put(f"{V1}/newsletters/{cls}/2027-01-03", json={"covered": "Surah Al-Fil"})
+        await c.post(f"{V1}/progress/classes/{cls}/stars", json={"student_ids": [kid], "stars": 2, "reason": "grace"})
+        weeks = (await c.get(f"{V1}/value-weeks")).json()
+    assert [w["value"][0] for w in weeks] == list("grrep")  # they take turns in the order of GROWTH
+    async with await f.login(app, principal) as c:
+        note = {"value": "patience", "note": "We practise waiting our turn."}
+        assert (await c.put(f"{V1}/value-weeks/2027-01-03", json=note)).status_code == 204
+        assert (await c.put(f"{V1}/value-weeks/2027-01-04", json=note)).status_code == 422
+        assert (await c.put(f"{V1}/value-weeks/2027-01-10", json={"value": "behavior"})).status_code == 422
+    async with await f.login(app, fam) as c:
+
+        async def week():
+            return (await c.get(f"{V1}/me/week")).json()
+
+        assert (await week())["sunday"] == "2026-12-27"  # Sunday's news isn't out yet
+        at(2027, 1, 5)
+        got = await week()
+        assert got["sunday"] == "2027-01-03" and got["value"]["value"] == "patience" and got["value"]["chosen"]
+        (child,) = got["children"]
+        assert child["classes"][0]["covered"] == "Surah Al-Fil" and child["stars"] == [{"value": "grace", "stars": 2}]
+
+        star = f"{V1}/me/home-stars/{kid}"
+        for given in (True, True, False, True):
+            assert (await c.put(f"{star}/patience", json={"given": given})).status_code == 204
+        assert (await c.put(f"{star}/behavior", json={"given": True})).status_code == 422
+        assert (await c.put(f"{V1}/me/home-stars/{other_kid}/grace", json={"given": True})).status_code == 404
+        got = await week()
+        assert got["children"][0]["home"] == [{"day": "2027-01-05", "value": "patience"}]
+        assert got["streak"] == {"weeks": 1, "this_week": True}
+        report = (await c.get(f"{V1}/students/{kid}/report")).json()
+        assert report["points"]["stars"] == 2  # home stars are never points
+        assert [v["home"] for v in report["growth"]["values"]] == [0, 0, 0, 0, 1, 0]
+        assert (await c.get(f"{V1}/students/{kid}/report.pdf")).content.startswith(b"%PDF")
+
+        for _ in range(2):
+            assert (await c.put(f"{V1}/me/thanks/{teacher.id}")).status_code == 204
+        assert (await week())["teachers"][0]["thanked"]
+        assert (await c.put(f"{V1}/me/thanks/{principal.id}")).status_code == 404
+    async with await f.login(app, stranger) as c:
+        assert (await c.put(f"{V1}/me/thanks/{teacher.id}")).status_code == 404
+        assert (await c.get(f"{V1}/me/week")).json()["children"] == []
+    async with await f.login(app, teacher) as c:
+        assert len((await c.get(f"{V1}/me/thanks")).json()) == 1
+    await run_scheduled()
+    (mail,) = await f.outbox("weekly_newsletter")
+    assert mail["params"]["value"] == "Take Time to Grow"
+
+
+async def test_staff_see_who_ticked_the_homework_and_get_every_newsletter(app, at):
+    principal, fam, (one, _), ((cls, teacher), (_, other)) = await school(children=2, classes=2)
+    await f.create_user(Role.TEACHER)  # without a class: no email
+    at(2026, 10, 5)
+    body = {"covered": "Letters", "homework": "Read"}
+
+    async def ticks(user):
+        async with await f.login(app, user) as c:
+            rows = (await c.get(f"{V1}/newsletters", params={"sunday": SUNDAYS[0]})).json()
+            return {r["id"]: r["ticks"] for r in rows}
+
+    async with await f.login(app, teacher) as c:
+        await c.put(f"{V1}/newsletters/{cls}/{SUNDAYS[0]}", json=body)
+    assert (await ticks(teacher))[cls] is None  # parents don't see it yet
+    async with await f.login(app, other) as c:
+        assert (await c.get(f"{V1}/me/newsletter-copy")).json() == {"on": True}
+        assert (await c.put(f"{V1}/me/newsletter-copy", json={"on": False})).status_code == 204
+        assert (await c.get(f"{V1}/me/newsletter-copy")).json() == {"on": False}
+    at(2026, 10, 6)
+    for _ in range(2):
+        await run_scheduled()
+    mails = await f.outbox("staff_newsletter")
+    assert sorted(m["to_email"] for m in mails) == sorted([principal.email, teacher.email])
+    assert mails[0]["params"]["classes"][0]["children"] == []
+    async with await f.login(app, fam) as c:
+        h = next(h for h in (await c.get(f"{V1}/me/homework")).json() if h["student_id"] == one)
+        await c.put(f"{V1}/me/homework/{h['newsletter_id']}/{one}", json={"done": True})
+    for user in (teacher, principal):
+        got = (await ticks(user))[cls]
+        assert (len(got["done"]), len(got["not_yet"])) == (1, 1)
+    assert cls not in await ticks(other)
+    async with await f.login(app, principal) as c:
+        (row,) = (await c.get(f"{V1}/admin/analytics")).json()["homework"]
+    assert (row["id"], row["weeks"], row["done"], row["total"], len(row["none"])) == (cls, 1, 1, 2, 1)
+
+
+async def test_a_student_who_changes_class_keeps_everything(app, at):
+    principal, fam, (kid,), ((old, before), *_) = await school()
+    new_teacher = await f.create_user(Role.TEACHER)
+    new = await f.create_class(teacher=new_teacher, period=Period.ONE)
+    at(2026, 10, 4)
+    await mark(app, before, old, SUNDAYS[0], **{f"s{kid}": "tardy"})
+    async with await f.login(app, before) as c:
+        await c.post(f"{V1}/progress/classes/{old}/stars", json={"student_ids": [kid], "stars": 2, "reason": "grace"})
+        await c.post(f"{V1}/progress/classes/{old}/students/{kid}/comments", json={"body": "Reads well"})
+    at(2026, 10, 7)
+    async with await f.login(app, principal) as c:
+        rows = (await c.get(f"{V1}/admin/classes")).json()
+        enrollment = next(r["enrollment_id"] for x in rows if x["id"] == old for r in x["roster"])
+        move = f"{V1}/admin/enrollments/{enrollment}/move"
+        assert (await c.post(move, json={"class_id": old})).status_code == 409
+        assert (await c.post(move, json={"class_id": new})).status_code == 204
+        rows = {x["id"]: x["roster"] for x in (await c.get(f"{V1}/admin/classes")).json()}
+        assert rows[old] == [] and [r["status"] for r in rows[new]] == ["approved"]
+    assert await f.outbox("enrollment_removed") == [] and len(await f.outbox("class_changed")) == 1
+    async with await f.login(app, new_teacher) as c:
+        sheet = (await c.get(f"{V1}/attendance/classes/{new}")).json()
+        assert sheet["records"] == []
+        assert [(m["student_id"], m["day"], m["status"]) for m in sheet["earlier"]] == [(kid, SUNDAYS[0], "tardy")]
+        report = (await c.get(f"{V1}/students/{kid}/report")).json()
+        assert report["attendance"]["tardy"] == 1 and report["growth"]["year"] == 2
+        assert [x["body"] for x in report["comments"]] == ["Reads well"]
+    await mark(app, new_teacher, new, SUNDAYS[0], **{f"s{kid}": "on_time"})  # a mark here wins
+    async with await f.login(app, new_teacher) as c:
+        assert (await c.get(f"{V1}/attendance/classes/{new}")).json()["earlier"] == []
+    async with await f.login(app, fam) as c:
+        assert len((await c.get(f"{V1}/me/attendance")).json()[0]["records"]) == 2
+
+
+async def test_a_streak_survives_breaks_but_not_a_missed_school_week(app, at):
+    _, fam, (kid,), ((cls, teacher),) = await school()
+
+    async def star():
+        async with await f.login(app, fam) as c:
+            await c.put(f"{V1}/me/home-stars/{kid}/grace", json={"given": True})
+
+    async def weeks():
+        async with await f.login(app, fam) as c:
+            return (await c.get(f"{V1}/me/week")).json()["streak"]["weeks"]
+
+    for month, day in ((10, 4), (10, 11), (10, 25)):  # no school on October 18
+        at(2026, month, day)
+        await mark(app, teacher, cls, f"2026-{month}-{day:02}", **{f"s{kid}": "on_time"})
+        await star()
+    assert await weeks() == 3
+    at(2026, 11, 1)
+    await mark(app, teacher, cls, "2026-11-01", **{f"s{kid}": "on_time"})
+    assert await weeks() == 3  # this week still has time
+    at(2026, 11, 8)
+    assert await weeks() == 0
+
+
+async def test_attendance_also_follows_a_student_removed_and_added_by_hand(app, at):
+    principal, _, (kid,), ((old, before), *_) = await school()
+    new = await f.create_class(period=Period.TWO)  # another period counts too, once the old one is empty
+    at(2026, 10, 4)
+    await mark(app, before, old, SUNDAYS[0], **{f"s{kid}": "absent"})
+    async with await f.login(app, principal) as c:
+        rows = (await c.get(f"{V1}/admin/classes")).json()
+        enrollment = next(r["enrollment_id"] for x in rows if x["id"] == old for r in x["roster"])
+        assert (await c.delete(f"{V1}/admin/enrollments/{enrollment}")).status_code == 204
+        assert (await c.post(f"{V1}/admin/classes/{new}/enrollments", json={"student_id": kid})).status_code == 201
+        sheet = (await c.get(f"{V1}/attendance/classes/{new}")).json()
+        assert [(m["day"], m["status"]) for m in sheet["earlier"]] == [(SUNDAYS[0], "absent")]
+        assert (await c.post(f"{V1}/admin/classes/{old}/enrollments", json={"student_id": kid})).status_code == 201
+        assert (await c.get(f"{V1}/attendance/classes/{new}")).json()["earlier"] == []  # back in the old class

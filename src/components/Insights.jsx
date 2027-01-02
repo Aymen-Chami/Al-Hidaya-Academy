@@ -1,11 +1,12 @@
 // The Principal's and Management's numbers and charts on Home. Tuition is for the Principal only.
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { insightsApi } from "../api/endpoints";
-import { useResource } from "../lib/hooks";
+import { useAction, useResource } from "../lib/hooks";
 import { cx } from "../lib/cx";
-import { formatDay, fullName, periodLabel, plural, usd } from "../lib/domain";
+import { formatDate, formatDay, fullName, periodLabel, plural, usd } from "../lib/domain";
 import { BarList, ChartNumbers, ColumnChart, Legend } from "./Charts";
+import { ActionButton } from "./ui";
 
 const FIRST_CLASSES = 6;
 const dollars = (cents) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
@@ -16,13 +17,13 @@ function roundUp(value) {
   return [1, 1.5, 2, 3, 4, 5, 8, 10].map((m) => m * step).find((m) => m >= value);
 }
 
-export default function Insights() {
+export default function Insights({ notify }) {
   const res = useResource(insightsApi.get, { interval: 120000 });
   if (!res.data) return null;
   const { attendance, classes, tuition } = res.data;
   return (
     <>
-      <StatCards data={res.data} />
+      <StatCards data={res.data} notify={notify} reload={res.reload} />
       <div className="charts home-grid__wide">
         <AttendanceChart days={attendance} />
         {tuition && <TuitionChart months={tuition} />}
@@ -33,7 +34,7 @@ export default function Insights() {
 }
 
 // One number each; a card with names behind it opens the list.
-function StatCards({ data: { follow_up: followUp, latest_day: latest, missing_safety: missing, quarter_tuition: q } }) {
+function StatCards({ notify, reload, data: { follow_up: followUp, followed_up: followedUp, latest_day: latest, missing_safety: missing, quarter_tuition: q } }) {
   const [open, setOpen] = useState(null);
   const toggle = (key) => setOpen((o) => (o === key ? null : key));
   const change = latest?.usual != null ? latest.came - latest.usual : null;
@@ -41,7 +42,7 @@ function StatCards({ data: { follow_up: followUp, latest_day: latest, missing_sa
   return (
     <section className="home-grid__wide" aria-label="At a glance">
       <div className="glance">
-        <Stat value={followUp.length} label={followUp.length === 1 ? "child to follow up on" : "children to follow up on"} warn={followUp.length > 0} open={open === "follow"} onOpen={followUp.length > 0 ? () => toggle("follow") : null} />
+        <Stat value={followUp.length} label={followUp.length === 1 ? "child to follow up on" : "children to follow up on"} warn={followUp.length > 0} open={open === "follow"} onOpen={followUp.length + followedUp.length > 0 ? () => toggle("follow") : null} />
         {latest && <Stat value={`${latest.came} of ${latest.expected}`} label={`came on ${formatDay(latest.day, { month: "short", day: "numeric" })}${usual}`} />}
         {q && (
           <Stat
@@ -54,7 +55,7 @@ function StatCards({ data: { follow_up: followUp, latest_day: latest, missing_sa
         )}
         <Stat value={missing.length} label={missing.length === 1 ? "child without safety information" : "children without safety information"} warn={missing.length > 0} open={open === "safety"} onOpen={missing.length > 0 ? () => toggle("safety") : null} />
       </div>
-      {open === "follow" && <People title="Follow up with these families" people={followUp} why={followUpReason} />}
+      {open === "follow" && <FollowUps {...{ followUp, followedUp, notify, reload }} />}
       {open === "safety" && <People title="Ask these parents for an emergency contact and allergies" people={missing} />}
       {open === "late" && (
         <div className="panel glance__list">
@@ -63,6 +64,76 @@ function StatCards({ data: { follow_up: followUp, latest_day: latest, missing_sa
         </div>
       )}
     </section>
+  );
+}
+
+// "Done" takes a child off the list until they're absent again. What was done lately can be undone.
+function FollowUps({ followUp, followedUp, notify, reload }) {
+  const [noting, setNoting] = useState(null);
+  const [note, setNote] = useState("");
+  const { run, busy } = useAction(notify);
+  const finish = (c) =>
+    run(`done-${c.student_id}`, () => insightsApi.followedUp(c.student_id, note.trim()), {
+      success: `${c.first_name} is off the list until the next absence.`,
+      after: () => (setNoting(null), setNote(""), reload()),
+    });
+  return (
+    <>
+      {followUp.length > 0 && (
+        <People
+          title="Follow up with these families"
+          people={followUp}
+          why={followUpReason}
+          action={(c) =>
+            noting !== c.student_id && (
+              <button type="button" className="btn btn--ghost btn--sm" aria-label={`Done with ${fullName(c)}`} onClick={() => (setNoting(c.student_id), setNote(""))}>
+                <Check size={15} aria-hidden="true" />
+                Done
+              </button>
+            )
+          }
+          below={(c) =>
+            noting === c.student_id && (
+              <form
+                className="rows__form inline-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  finish(c);
+                }}
+              >
+                <input className="input" autoFocus maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} aria-label={`Note about ${fullName(c)}`} placeholder="What did they say? (optional)" />
+                <ActionButton type="submit" className="btn btn--primary" busy={busy === `done-${c.student_id}`}>
+                  Mark as done
+                </ActionButton>
+                <button type="button" className="btn btn--ghost" onClick={() => setNoting(null)}>
+                  Cancel
+                </button>
+              </form>
+            )
+          }
+        />
+      )}
+      {followedUp.length > 0 && (
+        <div className="panel glance__list">
+          <h2 className="panel__title">Done in the last 30 days</h2>
+          <p className="muted">A child comes back to the list after a new absence.</p>
+          <ul className="rows">
+            {followedUp.map((c) => (
+              <li key={c.student_id} className="rows__item">
+                <div className="rows__main">
+                  <p className="rows__title">{fullName(c)}</p>
+                  {c.note && <p>{c.note}</p>}
+                  <p className="muted">{[c.by, formatDate(c.done_at)].filter(Boolean).join(" · ")}</p>
+                </div>
+                <ActionButton className="btn btn--ghost btn--sm" busy={busy === `undo-${c.student_id}`} onClick={() => run(`undo-${c.student_id}`, () => insightsApi.reopen(c.student_id), { after: reload })}>
+                  Undo
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -89,7 +160,7 @@ function Stat({ value, label, warn, open, onOpen }) {
   );
 }
 
-function People({ title, people, why }) {
+function People({ title, people, why, action, below }) {
   return (
     <div className="panel glance__list">
       <h2 className="panel__title">{title}</h2>
@@ -109,6 +180,8 @@ function People({ title, people, why }) {
                 "No parent account yet"
               )}
             </p>
+            {action?.(c)}
+            {below?.(c)}
           </li>
         ))}
       </ul>

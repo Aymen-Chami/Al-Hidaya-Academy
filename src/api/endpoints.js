@@ -16,6 +16,7 @@ export const authApi = {
   resetRequestCode: (email) => post("/auth/password-reset/request-code", { email }),
   resetVerifyCode: (email, code) => post("/auth/password-reset/verify-code", { email, code }),
   resetComplete: (completion_token, new_password) => post("/auth/password-reset/complete", { completion_token, new_password }),
+  confirmEmail: (token) => post("/auth/confirm-email", { token }),
   changePassword: (current_password, new_password) => post("/auth/me/password", { current_password, new_password }),
 };
 
@@ -49,6 +50,8 @@ export const teacherApi = {
 
 // Teachers get the classes they teach; Management and the Principal get every class.
 export const attendanceApi = {
+  // Everyone in the classes this person can open: { student_id, first_name, last_name, class_ids }.
+  students: () => request("/attendance/students"),
   classes: (day) => request("/attendance/classes", { query: { day } }),
   sheet: (classId) => request(`/attendance/classes/${classId}`),
   // marks: [{ student_id, status }], status null = clear the mark. day: "YYYY-MM-DD".
@@ -79,6 +82,7 @@ export const adminApi = {
   unassignTeacher: (id) => del(`/admin/classes/${id}/teacher`),
   enroll: (classId, student_id) => post(`/admin/classes/${classId}/enrollments`, { student_id }),
   removeEnrollment: (enrollmentId) => del(`/admin/enrollments/${enrollmentId}`),
+  moveStudent: (enrollmentId, class_id) => post(`/admin/enrollments/${enrollmentId}/move`, { class_id }),
   removeWaitlist: (entryId) => del(`/admin/waitlist/${entryId}`),
 
   students: (q) => request("/admin/students", { query: { q } }),
@@ -87,6 +91,8 @@ export const adminApi = {
   users: (query) => request("/admin/users", { query }),
   createUser: (fields) => post("/admin/users", fields),
   updateUser: (id, fields) => patch(`/admin/users/${id}`, fields),
+  // The new address gets a link to confirm. Sending the current one cancels a change that is waiting.
+  changeEmail: (id, email) => put(`/admin/users/${id}/email`, { email }),
 
   enrollments: (query) => request("/admin/enrollments", { query }),
   approve: (id) => post(`/admin/enrollments/${id}/approve`),
@@ -95,7 +101,7 @@ export const adminApi = {
 };
 
 // Badge counts for the menu: { messages, payments, newsletters }.
-export const alertsApi = { mine: () => request("/me/alerts") };
+export const alertsApi = { mine: () => request("/me/alerts"), visit: () => post("/me/visit") };
 
 // Families see their own charges and receipts; everything else here is Principal only. Amounts are in cents.
 export const tuitionApi = {
@@ -110,8 +116,10 @@ export const tuitionApi = {
   saveReceiptAddress: (address) => put("/me/receipt-address", { address }),
   settings: () => request("/tuition/settings"),
   saveSettings: (fields) => put("/tuition/settings", fields),
+  // What saving these would do to the bills, without saving.
+  previewSettings: (fields) => post("/tuition/settings/preview", fields),
   families: () => request("/tuition/families"),
-  setPlan: (familyId, plan) => put(`/tuition/families/${familyId}/plan`, { plan }),
+  setPlan: (studentId, plan) => put(`/tuition/students/${studentId}/plan`, { plan }),
   // by: "month" | "quarter"; day: any day in it
   report: (by, day) => request("/tuition/report", { query: { by, day } }),
   reportPdf: (by, day) => downloadFile("/tuition/report.pdf", { by, day }, "tuition.pdf"),
@@ -129,11 +137,14 @@ export const progressApi = {
   removeSkill: (skillId) => del(`/progress/skills/${skillId}`),
   setLevel: (skillId, student_id, level, note) => post(`/progress/skills/${skillId}/levels`, { student_id, level, note: note || null }),
   comment: (classId, studentId, body) => post(`/progress/classes/${classId}/students/${studentId}/comments`, { body }),
-  giveStars: (classId, studentId, stars, reason) => post(`/progress/classes/${classId}/students/${studentId}/stars`, { stars, reason }),
+  // The same stars to several students. Returns an id per student, to take them back.
+  giveClassStars: (classId, studentIds, stars, reason) => post(`/progress/classes/${classId}/stars`, { student_ids: studentIds, stars, reason }),
   redeem: (classId, studentId, points, prize) => post(`/progress/classes/${classId}/students/${studentId}/redemptions`, { points, prize }),
   undo: (kind, id) => del(`/progress/entries/${kind}/${id}`),
   report: (studentId, start, end) => request(`/students/${studentId}/report`, { query: { start, end } }),
   reportPdf: (studentId, start, end) => downloadFile(`/students/${studentId}/report.pdf`, { start, end }, "student-report.pdf"),
+  // Everyone in a class, one after the other.
+  classReportsPdf: (classId, start, end) => downloadFile(`/progress/classes/${classId}/reports.pdf`, { start, end }, "report-cards.pdf"),
 };
 
 export const messagesApi = {
@@ -142,6 +153,7 @@ export const messagesApi = {
   open: (id) => request(`/messages/${id}`),
   start: (fields) => post("/messages", fields),
   reply: (id, body) => post(`/messages/${id}/replies`, { body }),
+  settle: (id) => post(`/messages/${id}/settle`), // no answer needed
   oversight: () => request("/messages/oversight"),
 };
 
@@ -149,6 +161,8 @@ export const newsletterApi = {
   mine: () => request("/me/newsletters"),
   classes: (sunday) => request("/newsletters", { query: { sunday } }),
   save: (classId, sunday, fields) => put(`/newsletters/${classId}/${sunday}`, fields),
+  copy: () => request("/me/newsletter-copy"), // teachers and the Principal: every class's, by email
+  setCopy: (on) => put("/me/newsletter-copy", { on }),
 };
 
 export const assistantApi = {
@@ -157,6 +171,8 @@ export const assistantApi = {
   addAnswer: (fields) => post("/assistant/answers", fields),
   updateAnswer: (id, fields) => put(`/assistant/answers/${id}`, fields),
   removeAnswer: (id) => del(`/assistant/answers/${id}`),
+  removeQuestion: (id) => del(`/assistant/questions/${id}`),
+  removeOldQuestions: (days) => del(`/assistant/questions?older_than_days=${days}`), // 0 = all
 };
 
 export const safetyApi = {
@@ -170,6 +186,8 @@ export const announcementsApi = {
   audiences: () => request("/announcements/audiences"),
   // { title, body } plus either audience (staff only) or class_id
   post: (fields) => post("/announcements", fields),
+  // Emails it to the person writing it only.
+  test: (fields) => post("/announcements/test", fields),
   edit: (id, fields) => put(`/announcements/${id}`, fields),
   remove: (id) => del(`/announcements/${id}`),
 };
@@ -195,7 +213,32 @@ export const schoolInfoApi = {
 };
 
 // Totals for the charts on the staff Home page.
-export const insightsApi = { get: () => request("/admin/insights") };
+export const insightsApi = {
+  get: () => request("/admin/insights"),
+  followedUp: (studentId, note) => put(`/admin/follow-ups/${studentId}`, { note }),
+  reopen: (studentId) => del(`/admin/follow-ups/${studentId}`),
+};
+
+// The week at home for parents, and the value of the week.
+export const guideApi = { get: () => request("/guide") };
+
+export const weekApi = {
+  mine: () => request("/me/week"),
+  homeStar: (studentId, value, given) => put(`/me/home-stars/${studentId}/${value}`, { given }),
+  thank: (teacherId) => put(`/me/thanks/${teacherId}`, {}),
+  thanks: () => request("/me/thanks"), // teachers: who thanked them
+  values: () => request("/value-weeks"), // this week and the next ones
+  setValue: (sunday, fields) => put(`/value-weeks/${sunday}`, fields),
+};
+
+export const checklistApi = {
+  mine: () => request("/me/checklist"),
+  rating: () => request("/me/rating"), // their own only
+  tick: (id, day, done) => put(`/me/checklist/${id}`, { day, done }),
+  items: () => request("/admin/checklist-items"), // the Principal's own lines
+  addItem: (name) => post("/admin/checklist-items", { name }),
+  removeItem: (id) => del(`/admin/checklist-items/${id}`),
+};
 
 export const absencesApi = {
   mine: () => request("/me/absences"),
@@ -243,6 +286,12 @@ export const timesheetApi = {
 
 export const reportsApi = {
   get: () => request("/admin/reports"),
+  // Report cards, learning, attendance by class, tuition ahead (the Principal), and families.
+  analytics: () => request("/admin/analytics"),
+  reportCards: (quarter) => request("/admin/report-cards", { query: { quarter } }),
+  pdf: () => downloadFile("/admin/reports.pdf", undefined, "school-report.pdf"),
+  portalUse: () => request("/admin/portal-use"), // the Principal
+  savePortalUse: (missYouDays) => put("/admin/portal-use", { miss_you_days: missYouDays }),
   followUp: () => request("/admin/follow-up-settings"),
   saveFollowUp: (fields) => put("/admin/follow-up-settings", fields),
 };

@@ -1,9 +1,12 @@
-"""Plain-text email templates. Each renders (subject, body) from the params stored in the outbox."""
+"""The words of every email. Each template renders (subject, plain text) from the params stored in the outbox;
+`layout.py` makes the designed version from the same words."""
 
 from collections.abc import Callable
 from typing import Any
 
 from app.core.config import get_settings
+from app.services.notify.layout import render_html
+from app.services.notify.rich_text import to_plain
 
 SIGNATURE = "\n\n— Al Hidayah Academy Sunday School"
 
@@ -44,6 +47,26 @@ def _account_invite(p: dict[str, Any]) -> tuple[str, str]:
         f"An account has been prepared for you with the role: {p['role']}.\n"
         f"To activate it, go to {get_settings().app_base_url} and sign up with this email address "
         "— we'll send you a verification code, then you'll choose a password." + SIGNATURE,
+    )
+
+
+def _email_change(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        "Confirm your new email for Al Hidayah Academy",
+        f"Assalamu alaikum {p['first_name']},\n\nThe Principal entered this address as your new email for the "
+        "school's app. To start using it, open this link and press Confirm:\n"
+        f"{get_settings().app_base_url}/#/confirm-email?token={p.get('code', '')}\n\n"
+        f"The link works for {p['days']} days. Until then, keep logging in with your old email. Your password stays "
+        "the same. If you didn't expect this, you can ignore it and nothing changes." + SIGNATURE,
+    )
+
+
+def _email_changed(p: dict[str, Any]) -> tuple[str, str]:
+    return (
+        "Your email for Al Hidayah Academy was changed",
+        f"Assalamu alaikum {p['first_name']},\n\nYou now log in to the school's app with your new email address, and "
+        "the school writes to you there. This address isn't used any more. If you didn't ask for this, please "
+        "contact the school right away." + SIGNATURE,
     )
 
 
@@ -90,6 +113,16 @@ def _enrollment_removed(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _class_changed(p: dict[str, Any]) -> tuple[str, str]:
+    with_teacher = f" with {p['teacher']}" if p["teacher"] else ""
+    return (
+        f"New class for {p['student_name']}: {p['class_name']}",
+        f"{p['student_name']} is now in {p['class_name']} ({p['period_label']}){with_teacher}, "
+        f"instead of {p['old_class']}.\n\n"
+        "Attendance, stars, levels and comments so far are all kept. You don't need to do anything." + SIGNATURE,
+    )
+
+
 def _class_cancelled(p: dict[str, Any]) -> tuple[str, str]:
     what = "waitlist entry" if p.get("waitlisted") else "enrollment"
     return (
@@ -127,19 +160,44 @@ def _weekly_newsletter(p: dict[str, Any]) -> tuple[str, str]:
         by = f" ({c['teacher']})" if c["teacher"] else ""
         who = ", ".join(c["children"])
         parts.append(f"{c['period']}: {c['name']}{by}\nFor {who}\n{c['covered']}{practice}")
+    at_home = ""
+    if p.get("value"):  # emails queued by an older version don't have it
+        at_home = (
+            f"\n\nOur value this week: {p['value']}\nOn your Home page there's a question to ask your child and "
+            f"something small to try together: {get_settings().app_base_url}/#/home"
+        )
     return (
         f"This week at Sunday School: {p['sunday']}",
         f"Assalamu alaikum {p['first_name']},\n\nHere's what your children covered on Sunday, {p['sunday']}.\n\n"
         + "\n\n".join(parts)
+        + at_home
+        + SIGNATURE,
+    )
+
+
+def _staff_newsletter(p: dict[str, Any]) -> tuple[str, str]:
+    parts = []
+    for c in p["classes"]:
+        practice = f"\nTo practice: {c['homework']}" if c["homework"] else ""
+        by = f" ({c['teacher']})" if c["teacher"] else ""
+        parts.append(f"{c['period']}: {c['name']}{by}\n{c['covered']}{practice}")
+    page = f"{get_settings().app_base_url}/#/newsletter"
+    return (
+        f"What every class covered: {p['sunday']}",
+        f"Assalamu alaikum {p['first_name']},\n\nHere's what every class covered on Sunday, {p['sunday']}. "
+        f"The value this week is: {p['value']}.\n\n"
+        + "\n\n".join(parts)
+        + f"\n\nDon't want this email? Turn it off on the Newsletter page: {page}"
         + SIGNATURE,
     )
 
 
 def _announcement(p: dict[str, Any]) -> tuple[str, str]:
+    body = to_plain(p["body"])
     if "class_name" not in p:
-        return (f"{p['title']} (Al Hidayah Academy)", p["body"] + SIGNATURE)
+        return (f"{p['title']} (Al Hidayah Academy)", body + SIGNATURE)
     note = f"\n\nSent by {p['sender']} to the families of {p['class_name']}. To answer, send a message in the app."
-    return (f"{p['title']} ({p['class_name']}, Al Hidayah Academy)", p["body"] + note + SIGNATURE)
+    return (f"{p['title']} ({p['class_name']}, Al Hidayah Academy)", body + note + SIGNATURE)
 
 
 def _removal_decided(p: dict[str, Any]) -> tuple[str, str]:
@@ -213,13 +271,47 @@ def _new_message(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _after_class(p: dict[str, Any]) -> tuple[str, str]:
+    base = f"{get_settings().app_base_url}/#"
+    parts = [f"Assalamu alaikum {p['first_name']},", f"Thank you for teaching today, {p['day']}."]
+    if p["hours"]:
+        parts.append(f"Please record your hours while you remember them: {base}/my-hours")
+    if p["left"]:
+        items = "\n".join(f"- {x}" for x in p["left"])
+        parts.append(f"{'Also still' if p['hours'] else 'Still'} on your list:\n{items}")
+        parts.append("The newsletter is due by the end of Monday. Families get it on Tuesday morning.")
+    subject = "Record your hours for today" if p["hours"] else "After class: what's left"
+    return subject, "\n\n".join(parts) + SIGNATURE
+
+
+def _miss_you(p: dict[str, Any]) -> tuple[str, str]:
+    stars = "\n".join(f"- {s['child']}: {s['stars']} {'star' if s['stars'] == 1 else 'stars'}" for s in p["stars"])
+    if p["visited"]:
+        hello = "It has been a while since we saw you on the school portal, and we miss you!"
+        earned = "Look what was earned since your last visit:"
+    else:
+        hello = "We haven't seen you on the school portal yet, and we would love to have you with us!"
+        earned = "Look what was earned in class:"
+    parts = [f"Assalamu alaikum {p['first_name']},", hello]
+    if stars:
+        parts.append(f"{earned}\n{stars}")
+    parts.append(
+        "You can also see attendance, homework, the weekly newsletter and messages from the teachers. "
+        f"A quick look means a lot to the children: {get_settings().app_base_url}/#/home"
+    )
+    parts.append("If you need any help with your account, please talk to us on Sunday. We're happy to help.")
+    return "We miss you at Al Hidayah Academy" if p["visited"] else "Come and see your child's progress", "\n\n".join(
+        parts
+    ) + SIGNATURE
+
+
 def _newsletter_reminder(p: dict[str, Any]) -> tuple[str, str]:
     classes = "\n".join(f"- {name}" for name in p["classes"])
     return (
-        f"Newsletter needed: Sunday, {p['sunday']}",
+        f"Newsletter due today: Sunday, {p['sunday']}",
         f"Assalamu alaikum {p['first_name']},\n\n"
         f"Families are waiting to hear what your class covered on Sunday, {p['sunday']}. "
-        f"We don't have the newsletter yet for:\n{classes}\n\n"
+        f"It goes to them tomorrow morning, and we don't have it yet for:\n{classes}\n\n"
         f"It only takes a minute: {get_settings().app_base_url}/#/newsletter" + SIGNATURE,
     )
 
@@ -229,15 +321,19 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "reset_code": _reset_code,
     "account_exists": _account_exists,
     "account_invite": _account_invite,
+    "email_change": _email_change,
+    "email_changed": _email_changed,
     "enrollment_approved": _enrollment_approved,
     "enrollment_rejected": _enrollment_rejected,
     "waitlist_promoted": _waitlist_promoted,
     "enrollment_removed": _enrollment_removed,
     "class_cancelled": _class_cancelled,
+    "class_changed": _class_changed,
     "payment_reminder": _payment_reminder,
     "login_code": _login_code,
     "absence_alert": _absence_alert,
     "weekly_newsletter": _weekly_newsletter,
+    "staff_newsletter": _staff_newsletter,
     "announcement": _announcement,
     "removal_decided": _removal_decided,
     "payment_not_found": _payment_not_found,
@@ -246,8 +342,16 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "pay_entered": _pay_entered,
     "new_message": _new_message,
     "newsletter_reminder": _newsletter_reminder,
+    "after_class": _after_class,
+    "miss_you": _miss_you,
 }
 
 
 def render(template: str, params: dict[str, Any]) -> tuple[str, str]:
     return TEMPLATES[template](params)
+
+
+def render_email(template: str, params: dict[str, Any]) -> tuple[str, str, str]:
+    """Subject, plain text and HTML."""
+    subject, body = render(template, params)
+    return subject, body, render_html(template, params, subject, body.removesuffix(SIGNATURE))

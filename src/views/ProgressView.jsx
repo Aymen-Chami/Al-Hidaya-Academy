@@ -1,39 +1,56 @@
-// Staff: pick a class, then a student, and give stars, set levels, comment or exchange points.
+// Staff: pick a class and give stars there, then a student to set levels, comment or exchange points.
 // Teachers get the classes they teach; Management and the Principal get every class.
 import { useCallback, useState } from "react";
-import { CalendarX, ChevronLeft, ChevronRight, Gift, Plus, Star, TrendingUp, Users, X } from "lucide-react";
+import { CalendarX, ChevronLeft, ChevronRight, Download, Gift, Plus, TrendingUp, Users, X } from "lucide-react";
 import { attendanceApi, progressApi } from "../api/endpoints";
+import StudentMatches from "../components/StudentMatches";
 import StudentReport, { LevelMeter } from "../components/StudentReport";
-import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented } from "../components/ui";
+import { StarBoard } from "../components/Values";
+import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { LEVELS, STAR_REASONS, fullName, periodLabel, plural } from "../lib/domain";
+import { LEVELS, fullName, matchStudents, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
 
 const fetchClasses = () => attendanceApi.classes();
 
-export default function ProgressView({ notify }) {
+export default function ProgressView({ notify, params }) {
   const classes = useResource(fetchClasses, { interval: 0 });
-  const [picked, setPicked] = useState(null);
+  const [picked, setPicked] = useState(() => Number(params?.get("class")) || null);
   const [query, setQuery] = useState("");
+  const [student, setStudent] = useState(null); // found by name: opened right away
+  const [reportOf, setReportOf] = useState(null); // the student whose report card is open
+  const students = useResource(attendanceApi.students, { interval: 0 });
 
   if (classes.loading) return <LoadingState label="Loading classes…" />;
   if (!classes.data) return <ErrorState error={classes.error} onRetry={classes.reload} />;
+  if (reportOf) {
+    return (
+      <div className="page">
+        <button type="button" className="btn btn--ghost btn--sm section-gap--sm" onClick={() => setReportOf(null)}>
+          <ChevronLeft size={16} aria-hidden="true" />
+          Back
+        </button>
+        <StudentReport studentId={reportOf} notify={notify} />
+      </div>
+    );
+  }
   const only = classes.data.length === 1 ? classes.data[0] : null;
   const cls = only ?? classes.data.find((c) => c.id === picked);
   if (cls) {
     return (
       <div className="page">
         {!only && (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPicked(null)}>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => (setPicked(null), setStudent(null))}>
             <ChevronLeft size={16} aria-hidden="true" />
             All classes
           </button>
         )}
         <PageHeader eyebrow={periodLabel(cls.period)} icon={TrendingUp} title={cls.name} description={`${cls.teacher?.label ?? "No teacher"} · Parents see everything you add about their own child.`} />
-        <ClassSheet key={cls.id} classId={cls.id} notify={notify} />
+        <ClassSheet key={cls.id} classId={cls.id} notify={notify} student={student} />
       </div>
     );
   }
   const q = query.trim().toLowerCase();
+  const people = matchStudents(students.data, query);
   const shown = classes.data.filter((c) => !q || `${c.name} ${c.teacher?.label ?? ""} ${periodLabel(c.period)}`.toLowerCase().includes(q));
   return (
     <div className="page">
@@ -45,9 +62,10 @@ export default function ProgressView({ notify }) {
       ) : (
         <>
           <div className="page-tabs page-tabs--field">
-            <SearchField id="progress-search" query={query} setQuery={setQuery} label="Find a class" placeholder="Class, teacher or period" />
+            <SearchField id="progress-search" query={query} setQuery={setQuery} label="Find a student or class" placeholder="Student, class or teacher" />
           </div>
-          {shown.length === 0 && <p className="muted">No classes match.</p>}
+          <StudentMatches found={people} classes={classes.data} onOpen={(c, s) => (setPicked(c.id), setStudent(s.student_id), window.scrollTo({ top: 0 }))} onReport={(s) => (setReportOf(s.student_id), window.scrollTo({ top: 0 }))} />
+          {shown.length === 0 && people.length === 0 && <p className="muted">Nothing matches.</p>}
           <ul className="attendance-classes">
             {shown.map((c) => (
               <li key={c.id}>
@@ -69,10 +87,10 @@ export default function ProgressView({ notify }) {
   );
 }
 
-function ClassSheet({ classId, notify }) {
+function ClassSheet({ classId, notify, student: found }) {
   const fetcher = useCallback(() => progressApi.classSheet(classId), [classId]);
   const sheet = useResource(fetcher, { interval: 30000 });
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(found);
 
   if (sheet.loading) return <LoadingState label="Loading the class…" />;
   if (!sheet.data) return <ErrorState error={sheet.error} onRetry={sheet.reload} />;
@@ -82,7 +100,9 @@ function ClassSheet({ classId, notify }) {
 
   return (
     <>
+      {students.length > 0 && <StarBoard {...{ classId, students, notify }} reload={sheet.reload} />}
       <Skills {...{ classId, skills, notify }} reload={sheet.reload} />
+      {students.length > 0 && <AllReports classId={classId} notify={notify} />}
       {students.length === 0 ? (
         <EmptyState icon={Users} title="No students in this class yet">
           Students appear here as soon as they're signed up.
@@ -95,7 +115,7 @@ function ClassSheet({ classId, notify }) {
                 <span className="attendance-class__text">
                   <span className="attendance-class__name">{fullName(s)}</span>
                   <span className="attendance-class__teacher">
-                    {plural(s.stars, "star")} · {plural(s.points_left, "point")} left
+                    {[s.stars_week > 0 && `${plural(s.stars_week, "star")} this week`, `${s.stars} in total`, `${plural(s.points_left, "point")} left`].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <ChevronRight size={18} aria-hidden="true" />
@@ -105,6 +125,30 @@ function ClassSheet({ classId, notify }) {
         </ul>
       )}
     </>
+  );
+}
+
+// Every report card of the class as one PDF, each student on a new page.
+function AllReports({ classId, notify }) {
+  const today = toDay(new Date());
+  const ranges = [schoolYear(today), ...schoolQuarters(today)].filter((r) => r.from <= today);
+  const [index, setIndex] = useState(0);
+  const { run, busy } = useAction(notify);
+  const { from, to } = ranges[index];
+  return (
+    <div className="inline-form section-gap">
+      <select className="input input--sm" aria-label="Dates for the report cards" value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+        {ranges.map((r, i) => (
+          <option key={r.label} value={i}>
+            {r.label}
+          </option>
+        ))}
+      </select>
+      <ActionButton className="btn btn--ghost" busy={busy === "pdf"} onClick={() => run("pdf", () => progressApi.classReportsPdf(classId, from, to), { success: "The report cards were downloaded." })}>
+        <Download size={16} aria-hidden="true" />
+        Download all report cards
+      </ActionButton>
+    </div>
   );
 }
 
@@ -159,8 +203,6 @@ function Skills({ classId, skills, notify, reload }) {
 function StudentPanel({ classId, skills, student: s, notify, reload, onBack }) {
   const { run, busy } = useAction(notify);
   const [version, setVersion] = useState(0);
-  const [stars, setStars] = useState(0);
-  const [reason, setReason] = useState("behavior");
   const [comment, setComment] = useState("");
   const [prize, setPrize] = useState("");
   const [points, setPoints] = useState("1");
@@ -181,27 +223,6 @@ function StudentPanel({ classId, skills, student: s, notify, reload, onBack }) {
       </button>
       <h2 className="section-heading__title section-gap--sm">{fullName(s)}</h2>
       <div className="tool-grid">
-        <form
-          className="panel tool"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act("stars", () => progressApi.giveStars(classId, s.student_id, stars, reason), `${s.first_name} got ${plural(stars, "star")}.`, () => setStars(0));
-          }}
-        >
-          <h3 className="tool__title">Give stars</h3>
-          <div className="star-input" role="radiogroup" aria-label="Number of stars">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={plural(n, "star")} className={n <= stars ? "is-on" : undefined} onClick={() => setStars(n)}>
-                <Star size={28} fill={n <= stars ? "currentColor" : "none"} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-          <Segmented label="Reason" value={reason} onChange={setReason} options={Object.entries(STAR_REASONS).map(([value, label]) => ({ value, label }))} />
-          <ActionButton type="submit" className="btn btn--primary" busy={busy === "stars"} disabled={!stars}>
-            Give stars
-          </ActionButton>
-        </form>
-
         <form
           className="panel tool"
           onSubmit={(e) => {

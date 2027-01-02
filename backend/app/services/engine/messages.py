@@ -5,7 +5,7 @@ it but isn't part of it. A school question belongs to its sender and whoever is 
 
 from typing import Any
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
@@ -77,6 +77,21 @@ async def reply(tx: EngineTx, actor: Actor, thread_id: int, body: str) -> None:
     if t is None or not is_participant(t, actor.id, actor.role):
         raise not_found("Conversation")
     await _post(tx, actor, thread_id, t["kind"], t["starter_id"], t["teacher_id"], t["subject"], body)
+
+
+async def settle(tx: EngineTx, actor: Actor, thread_id: int) -> None:
+    """The teacher (or the Principal, on a school question) says the last messages need no answer."""
+    t = (await tx.session.execute(select(threads_t).where(threads_t.c.id == thread_id))).mappings().first()
+    if t is None or not is_participant(t, actor.id, actor.role) or actor.id == t["starter_id"]:
+        raise not_found("Conversation")
+    m = messages_t.c
+    last_answer = select(func.max(m.id)).where(m.thread_id == thread_id, m.is_answer).scalar_subquery()
+    await tx.session.execute(
+        update(messages_t)
+        .where(m.thread_id == thread_id, m.is_answer.is_(False), m.id > func.coalesce(last_answer, 0))
+        .values(settled=True)
+    )
+    tx.audit(actor, "message.settled", "thread", thread_id)
 
 
 def is_participant(thread: Any, user_id: int, role: Role) -> bool:

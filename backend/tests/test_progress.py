@@ -1,5 +1,11 @@
 """Stars, points, comments and levels: the arithmetic, and who may see or change them."""
 
+from datetime import UTC, datetime
+
+from sqlalchemy import insert
+
+from app.db.session import get_db
+from app.models import stars_t
 from app.models.enums import Period, Role
 from tests import factories as f
 
@@ -14,7 +20,7 @@ async def setup_class():
     return teacher, cls, fam, kid
 
 
-async def give(c, cls, kid, stars, reason="behavior"):
+async def give(c, cls, kid, stars, reason="respect"):
     body = {"stars": stars, "reason": reason}
     return (await c.post(f"{V1}/progress/classes/{cls}/students/{kid}/stars", json=body)).json()
 
@@ -35,7 +41,7 @@ async def test_five_stars_make_a_point_and_prizes_use_points(app):
     async with await f.login(app, teacher) as c:
         await give(c, cls, kid, 4)
         assert (await redeem(c, cls, kid, 1)).json()["error"]["code"] == "NOT_ENOUGH_POINTS"
-        last = await give(c, cls, kid, 5, "classwork")
+        last = await give(c, cls, kid, 5, "excellence")
         await give(c, cls, kid, 3)
         assert (await redeem(c, cls, kid, 2)).status_code == 201
         assert (await redeem(c, cls, kid, 1)).json()["error"]["code"] == "NOT_ENOUGH_POINTS"
@@ -45,6 +51,41 @@ async def test_five_stars_make_a_point_and_prizes_use_points(app):
     async with await f.login(app, fam) as c:
         points = (await report(c, kid))["points"]
     assert points == {"stars": 12, "points_earned": 2, "points_used": 2, "points_left": 0}
+
+
+async def test_stars_per_value_this_week_and_this_year(app, frozen_clock):
+    def at(month, day):
+        frozen_clock.now = datetime(2026, month, day, 20, tzinfo=UTC)
+
+    at(10, 4)
+    teacher, cls, fam, kid = await setup_class()
+    async with await f.login(app, teacher) as c:
+        await give(c, cls, kid, 2, "grace")
+        at(10, 18)
+        await give(c, cls, kid, 1, "grace")
+        await give(c, cls, kid, 3, "patience")
+        body = {"student_ids": [kid], "stars": 1, "reason": "behavior"}
+        assert (await c.post(f"{V1}/progress/classes/{cls}/stars", json=body)).status_code == 422  # not a value
+        _, elsewhere = await f.create_child()
+        both = {"student_ids": [kid, elsewhere], "stars": 1, "reason": "grace"}
+        assert (await c.post(f"{V1}/progress/classes/{cls}/stars", json=both)).status_code == 404
+        (row,) = (await c.get(f"{V1}/progress/classes/{cls}")).json()["students"]
+        assert (row["stars"], row["stars_week"]) == (6, 4)
+    async with get_db().sessionmaker() as session:  # from before the values
+        old = {"student_id": kid, "class_id": cls, "stars": 5, "reason": "classwork", "created_by": teacher.id}
+        await session.execute(insert(stars_t).values(**old, created_at=datetime(2026, 10, 11, 20, tzinfo=UTC)))
+        await session.commit()
+    async with await f.login(app, fam) as c:
+        got = (await report(c, kid))["growth"]
+        assert (got["week"], got["year"], got["other"]) == (4, 11, 5)
+        assert [v["value"][0] for v in got["values"]] == list("grrepb")
+        assert got["values"][0] == {"value": "grace", "home": 0, "week": 1, "stars": 3, "year": 3}
+        assert [(w["sunday"][5:], w["stars"], w["total"]) for w in got["weeks"]] == [
+            ("10-04", 2, 2),
+            ("10-11", 5, 7),
+            ("10-18", 4, 11),
+        ]
+        assert (await c.get(f"{V1}/students/{kid}/report.pdf")).content.startswith(b"%PDF")
 
 
 async def test_parent_reads_everything_about_their_child_but_changes_nothing(app):

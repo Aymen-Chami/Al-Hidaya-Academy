@@ -23,6 +23,7 @@ from app.schemas.tuition import (
     PaymentIn,
     PlanIn,
     ReceiptAddressIn,
+    SettingsEffectOut,
     TuitionReportOut,
     TuitionSettingsIn,
     TuitionSettingsOut,
@@ -39,6 +40,10 @@ router = APIRouter(tags=["tuition"])
 
 By = Annotated[Literal["month", "quarter"], Query(description="Report on the month or the quarter")]
 Containing = Annotated[date | None, Query(description="Any day in that month or quarter; default today")]
+
+
+class _OnlyLookingError(Exception):
+    """Undoes the transaction of a preview."""
 
 
 def _span(by: str, day: date | None) -> Span:
@@ -140,15 +145,29 @@ async def save_tuition_settings(body: TuitionSettingsIn, user: PrincipalUser) ->
         await engine.save_settings(tx, actor(user), body.model_dump())
 
 
+@router.post("/tuition/settings/preview")
+async def preview_tuition_settings(body: TuitionSettingsIn, user: PrincipalUser) -> SettingsEffectOut:
+    """What saving these fees would do to the bills. It's saved and undone, so the numbers are exact."""
+    effect: dict = {}
+    try:
+        async with engine_tx() as tx:
+            effect = await engine.settings_effect(tx, actor(user), body.model_dump())
+            raise _OnlyLookingError
+    except _OnlyLookingError:
+        pass
+    return SettingsEffectOut.model_validate(effect)
+
+
 @router.get("/tuition/families")
 async def list_billed_families(user: PrincipalUser, session: SessionDep) -> BilledFamiliesOut:
     return BilledFamiliesOut.model_validate(await tuition.families(session))
 
 
-@router.put("/tuition/families/{family_id}/plan", status_code=status.HTTP_204_NO_CONTENT)
-async def set_family_plan(family_id: int, body: PlanIn, user: PrincipalUser) -> None:
+@router.put("/tuition/students/{student_id}/plan", status_code=status.HTTP_204_NO_CONTENT)
+async def set_student_plan(student_id: int, body: PlanIn, user: PrincipalUser) -> None:
+    """Whether this child is paid for by the month or by the quarter."""
     async with engine_tx() as tx:
-        await engine.set_plan(tx, actor(user), family_id, body.plan)
+        await engine.set_student_plan(tx, actor(user), student_id, body.plan)
 
 
 @router.get("/tuition/report")
@@ -216,10 +235,6 @@ async def payment_list(user: PrincipalUser, session: SessionDep, day: Containing
             "Cache-Control": "no-store",
         },
     )
-
-
-class _OnlyLookingError(Exception):
-    """Undoes the transaction of a preview."""
 
 
 @router.post("/tuition/import")

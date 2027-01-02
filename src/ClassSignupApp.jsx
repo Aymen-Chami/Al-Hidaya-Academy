@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   BookOpen,
+  BookOpenCheck,
   CalendarCheck,
   CalendarDays,
   CalendarRange,
@@ -33,6 +34,7 @@ import crestLogo from "./assets/crest.png";
 import { adminApi, alertsApi } from "./api/endpoints";
 import { AuthProvider } from "./auth/AuthProvider";
 import { ADMIN_ROLES, ROLE_LABELS, isAdmin, isPrincipal, isTeacher, useAuth } from "./auth/context";
+import ChatCorner from "./components/ChatCorner";
 import { EmptyState, LoadingState, Toast } from "./components/ui";
 import { cx } from "./lib/cx";
 import { useHashRoute, useResource } from "./lib/hooks";
@@ -44,11 +46,13 @@ import AskView from "./views/AskView";
 import AttendanceView from "./views/AttendanceView";
 import AuthView from "./views/AuthView";
 import CalendarView from "./views/CalendarView";
+import ConfirmEmailView from "./views/ConfirmEmailView";
 import ChildrenView from "./views/ChildrenView";
 import EventsView from "./views/EventsView";
 import FamilyNewsletterView from "./views/FamilyNewsletterView";
 import FamilyProgressView from "./views/FamilyProgressView";
 import FrontPageView from "./views/FrontPageView";
+import GuideView from "./views/GuideView";
 import HomeView from "./views/HomeView";
 import ImportView from "./views/ImportView";
 import ManageView from "./views/ManageView";
@@ -99,6 +103,8 @@ const ROUTES = {
   "my-payments": { view: MyPaymentsView, auth: true },
   "my-newsletter": { view: FamilyNewsletterView, auth: true },
   ask: { view: AskView, auth: true },
+  guide: { view: GuideView, auth: true },
+  "confirm-email": { view: ConfirmEmailView },
 };
 
 const fetchPending = () => adminApi.enrollments({ status: "pending" });
@@ -138,6 +144,16 @@ function AppShell() {
     reloadAlerts();
   }, [reloadPending, reloadAlerts]);
 
+  // For the Principal's "Portal use": opening the app, or coming back to it, is a visit.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return undefined;
+    const visit = () => document.hidden || alertsApi.visit().catch(() => {}); // never in the way
+    visit();
+    document.addEventListener("visibilitychange", visit);
+    return () => document.removeEventListener("visibilitychange", visit);
+  }, [userId]);
+
   // Logged-in users start on their own Home, and don't need the login/sign-up screens.
   const goHome = !!user && (config.guest || route === "");
   useEffect(() => {
@@ -174,7 +190,7 @@ function AppShell() {
     );
   } else {
     const View = config.view;
-    content = <View key={route} notify={notify} navigate={navigate} params={params} onChanged={onChanged} alerts={badges} />;
+    content = <View key={route + (params.get("new") ?? "")} notify={notify} navigate={navigate} params={params} onChanged={onChanged} alerts={badges} />;
   }
 
   return (
@@ -187,6 +203,7 @@ function AppShell() {
         }} />
         <main className="app-main">{content}</main>
       </div>
+      {user && route !== "ask" && <ChatCorner key={user.id} user={user} notify={notify} navigate={navigate} />}
       <div className="toast-region">
         {toast && (
           <Toast tone={toast.type} onClose={toast.type === "error" ? () => setToast(null) : undefined}>
@@ -294,6 +311,7 @@ function Header({ user, route, navigate, badges, onLogout }) {
                 </div>
               )
             )}
+            {link(page("guide", "Guide", BookOpenCheck))}
           </nav>
         </aside>
       )}
@@ -303,12 +321,6 @@ function Header({ user, route, navigate, badges, onLogout }) {
         </button>
         {user ? (
           <div className="nav__account">
-            {user.role === "family" && (
-              <button type="button" className="btn btn--ghost nav__help" onClick={() => navigate("ask")} aria-current={route === "ask" ? "page" : undefined}>
-                <CircleHelp size={18} aria-hidden="true" />
-                <span className="nav__label">Ask a question</span>
-              </button>
-            )}
             <AccountMenu user={user} badges={badges} navigate={navigate} onLogout={onLogout} />
           </div>
         ) : (
@@ -411,6 +423,7 @@ function AccountMenu({ user, badges, navigate, onLogout }) {
   };
   // Things staff open now and then, and their family pages: staff can have children here too.
   const links = [
+    page("guide", "How to use the portal", BookOpenCheck),
     ...(isAdmin(user) ? schoolPages(user, badges) : []),
     ...(user.role === "family"
       ? []

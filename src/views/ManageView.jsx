@@ -205,6 +205,7 @@ export default function ManageView({ notify, navigate }) {
                       <AdminClassCard
                         key={c.id}
                         cls={c}
+                        classes={classes}
                         canUp={idx > 0}
                         canDown={idx < group.length - 1}
                         busy={busy}
@@ -319,7 +320,7 @@ function ClassForm({ teachers, initial, onSubmit, onCancel, busy, submitLabel })
   );
 }
 
-function AdminClassCard({ cls: c, canUp, canDown, busy, run, reload, principal, highlight, confirmingDelete, setConfirmDelete, onEdit }) {
+function AdminClassCard({ cls: c, classes, canUp, canDown, busy, run, reload, principal, highlight, confirmingDelete, setConfirmDelete, onEdit }) {
   const move = (direction) => run(`move-${c.id}`, () => adminApi.moveClass(c.id, direction), { after: reload });
   const heldBy = c.roster.length;
   // With a search active: ring the matching chips, fade the rest so the eye lands on the match.
@@ -437,6 +438,7 @@ function AdminClassCard({ cls: c, canUp, canDown, busy, run, reload, principal, 
                 ))}
               </ul>
             )}
+            {principal && c.roster.length > 0 && <MoveStudent {...{ cls: c, classes, busy, run, reload }} />}
             {c.seats_available > 0 && (
               <StudentPicker
                 classLabel={c.name}
@@ -501,6 +503,67 @@ function AdminClassCard({ cls: c, canUp, canDown, busy, run, reload, principal, 
 }
 
 // Search existing children (name or family email); or create a walk-in student by full name.
+// To another class in one step. Classes without a free seat can't be chosen.
+function MoveStudent({ cls, classes, busy, run, reload }) {
+  const [open, setOpen] = useState(false);
+  const [enrollment, setEnrollment] = useState("");
+  const [target, setTarget] = useState("");
+  const others = classes.filter((x) => x.id !== cls.id);
+  if (others.length === 0) return null;
+  const student = cls.roster.find((r) => String(r.enrollment_id) === enrollment);
+  const to = others.find((x) => String(x.id) === target);
+  if (!open)
+    return (
+      <button type="button" className="btn btn--link" onClick={() => setOpen(true)}>
+        Move a student to another class
+      </button>
+    );
+  return (
+    <form
+      className="move-student"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(`move-${cls.id}`, () => adminApi.moveStudent(student.enrollment_id, to.id), {
+          success: `${student.first_name} is now in ${to.name}. The family was emailed.`,
+          after: () => (setOpen(false), setEnrollment(""), setTarget(""), reload()),
+        });
+      }}
+    >
+      <div className="inline-form inline-form--fields">
+        <Field label="Student">
+          <select className="input" value={enrollment} onChange={(e) => setEnrollment(e.target.value)}>
+            <option value="">Choose a student</option>
+            {cls.roster.map((r) => (
+              <option key={r.enrollment_id} value={r.enrollment_id}>
+                {fullName(r)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="New class">
+          <select className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Choose a class</option>
+            {others.map((x) => (
+              <option key={x.id} value={x.id} disabled={x.seats_available === 0}>
+                {[x.name, periodLabel(x.period), x.teacher?.label, x.seats_available === 0 && "full"].filter(Boolean).join(", ")}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <p className="muted">Attendance, stars, levels and comments are kept, and the new teacher sees them. The family gets one email. The free seat goes to the waitlist, if there is one.</p>
+      <div className="inline-form">
+        <ActionButton type="submit" className="btn btn--primary" busy={busy === `move-${cls.id}`} disabled={!student || !to}>
+          Move
+        </ActionButton>
+        <button type="button" className="btn btn--ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function StudentPicker({ classLabel, onPick, onCreate, busy, principal }) {
   const [q, setQ] = useState("");
   const debounced = useDebounced(q.trim(), 250);

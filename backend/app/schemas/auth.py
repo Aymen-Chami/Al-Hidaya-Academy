@@ -42,6 +42,10 @@ class ResetCompleteIn(Schema):
     new_password: Password
 
 
+class ConfirmEmailIn(Schema):
+    token: str = Field(min_length=10, max_length=100)
+
+
 class ChangePasswordIn(Schema):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: Password

@@ -2,7 +2,8 @@
 
 from datetime import date
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import RowMapping, and_, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import attendance_t, classes_t, enrollments_t, students_t, users_t
@@ -61,6 +62,23 @@ async def attendance_classes(session: AsyncSession, *, teacher_id: int | None, d
     ]
 
 
+async def attendance_students(session: AsyncSession, *, teacher_id: int | None) -> list[dict]:
+    """Everyone with a seat in those classes, by name, and which classes they are in."""
+    s, c = students_t.c, classes_t.c
+    stmt = (
+        select(s.id.label("student_id"), s.first_name, s.last_name)
+        .add_columns(func.array_agg(aggregate_order_by(c.id, c.period, c.id)).label("class_ids"))
+        .join(enrollments_t, enrollments_t.c.student_id == s.id)
+        .join(classes_t, c.id == enrollments_t.c.class_id)
+        .where(enrollments_t.c.status.in_(ACTIVE_STATUSES))
+        .group_by(s.id)
+        .order_by(func.lower(s.last_name), func.lower(s.first_name), s.id)
+    )
+    if teacher_id is not None:
+        stmt = stmt.where(c.teacher_id == teacher_id)
+    return [dict(r) for r in (await session.execute(stmt)).mappings()]
+
+
 async def attendance_sheet(session: AsyncSession, class_id: int, *, teacher_id: int | None) -> dict | None:
     """A class's current students and all their marks; None if missing or not this teacher's."""
     stmt = select(classes_t.c.id, classes_t.c.name, classes_t.c.period).where(classes_t.c.id == class_id)
@@ -100,7 +118,38 @@ async def attendance_sheet(session: AsyncSession, class_id: int, *, teacher_id: 
         .mappings()
         .all()
     )
-    return {**cls, "students": [dict(s) for s in students], "records": [dict(r) for r in records]}
+    earlier = await _earlier_marks(session, cls, [s["student_id"] for s in students])
+    have = {(r["student_id"], r["day"]) for r in records}
+    return {
+        **cls,
+        "students": [dict(s) for s in students],
+        "records": [dict(r) for r in records],
+        "earlier": [m for m in earlier if (m["student_id"], m["day"]) not in have],
+    }
+
+
+async def _earlier_marks(session: AsyncSession, cls: RowMapping, students: list[int]) -> list[dict]:
+    """Marks from classes these students have left: in this period, or in one where they have no class now.
+    That way a student who changes class brings their attendance along."""
+    a, mine, now = attendance_t.c, enrollments_t.alias("mine"), enrollments_t.alias("now")
+    still_there = exists().where(
+        mine.c.student_id == a.student_id, mine.c.class_id == a.class_id, mine.c.status.in_(ACTIVE_STATUSES)
+    )
+    has_class_then = exists().where(
+        now.c.student_id == a.student_id, now.c.period == classes_t.c.period, now.c.status.in_(ACTIVE_STATUSES)
+    )
+    stmt = (
+        select(a.student_id, a.day, a.status, classes_t.c.name.label("class_name"))
+        .join(classes_t, classes_t.c.id == a.class_id)
+        .where(
+            a.student_id.in_(students),
+            a.class_id != cls["id"],
+            ~still_there,
+            or_(classes_t.c.period == cls["period"], ~has_class_then),
+        )
+        .order_by(a.day, classes_t.c.id)
+    )
+    return [dict(r) for r in (await session.execute(stmt)).mappings()]
 
 
 async def family_attendance(session: AsyncSession, family_id: int) -> list[dict]:

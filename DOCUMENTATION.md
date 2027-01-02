@@ -183,7 +183,7 @@ without a refresh.
 ### Homework
 
 - The latest homework from each child's classes (from the newsletter, up to 13 days old) is on the parent's
-  Home with a box to tick. Ticks are per child, for the family only.
+  Home with a box to tick. Ticks are per child. The teacher and staff see them.
 
 ### Event sign-up sheets
 
@@ -215,6 +215,52 @@ without a refresh.
 - Enrollment is recorded from the first time this version runs (`engine/enrollment_log.py`). The children already
   there, and everyone leaving at the yearly reset or coming back after it, aren't counted as joining or leaving.
 
+- **Done** on the follow-up list takes a child off it, with a note if wanted, until the next absence
+  (`follow_ups_done`). Those of the last 30 days are listed below and can be undone.
+
+### After class: the checklist, the reminder and the rating
+
+- Teachers see a checklist for the latest Sunday on Home (`queries/teaching.py`). Attendance, stars, a level or comment,
+  the newsletter and hours tick themselves. The Principal adds other lines in Reports > Teachers; they count from the
+  day they're added.
+- On Sunday from 2 pm, teachers with something left get one email, with their hours first. Nothing goes out when school
+  was closed.
+- **Teachers' rating** averages six equal shares over the last 4 school days: classes with
+  attendance fully taken on the day itself (corrections can come later), students given stars, students with a level or comment, newsletters the teacher wrote before
+  families got them (Tuesday, 9 am), parents answered within two days, and the rest of the checklist (hours and the
+  Principal's own lines, once Monday is over). A share with nothing due is left out.
+- The Principal sees every rating in Reports, and each teacher only their own on Home (`GET /me/rating`).
+- In a conversation, the teacher can choose **No answer needed**, for a "Thank you!" for example. Nobody is then shown as
+  waiting, and it isn't in the rating (`thread_messages.settled`).
+
+### The guide, and how-to questions in the chat
+
+- **How to use the portal** (`#/guide`, in the account menu and the sidebar) has short steps for each role. The text is in
+  `backend/app/assets/guide.json`; change it there when a button's name changes. The Principal can read every role's.
+- The chat answers "how do I…" questions from the same text (`services/guide.py`), with a button to the page. An answer the
+  Principal approved wins when it fits about as well. When nothing fits, it suggests topics and offers the Principal.
+- In Answers > What people asked, the Principal sees who asked. The chat says so; questions from before that have no name
+  (`assistant_questions.named`).
+- Home shows a "New here?" card until it's dismissed on that device.
+
+### The week at home
+
+- Parents' Home starts with the value of the week, and what each child covered and earned since Sunday. It changes on
+  Tuesday at 9 am, with the newsletter, whose email names the value and links there (`queries/home.py`).
+- The six values take turns (`FIRST_TURN`), unless the Principal chooses one on the Newsletter page. The meanings, ideas and
+  questions are in `src/lib/values.js`.
+- **Home stars**: one per child, value and day. They show beside the class stars but never count in stars or points.
+- **Streak**: weeks in a row with homework ticked or a home star. A week without school doesn't end it. Only the family
+  sees it.
+- **Thank a teacher**: once a week per teacher. The teacher sees the names for 30 days; no email is sent.
+
+### Who uses the portal
+
+- Opening the app, or coming back to it, is a visit; within half an hour it's the same one (`portal_visits`). What people
+  do isn't recorded, and days older than 400 are deleted. Only the Principal sees it, in Reports > Portal use.
+- The Principal can turn on a "We miss you" email (`engine/miss_you.py`) to parents away for 1 or 2 weeks. It goes out on
+  Thursday at 5 pm, three times at most until they come back, and not during a school break. It is off at first.
+
 ### Removing a child
 
 - A child without records is removed right away. With attendance or progress records, the parent's request
@@ -222,12 +268,22 @@ without a refresh.
 
 ### Weekly newsletter email
 
-- Teachers write one entry per class (so per period). On Wednesday from 9 am, each family gets one email
+- Teachers write one entry per class (so per period), due by the end of Monday. On Tuesday from 9 am, each family gets one email
   with only the classes their children hold an approved place in, labelled with period and child.
+- At the same time, the Principal and teachers with a class get one email with every class's newsletter, without
+  children's names. Each can turn theirs off on the Newsletter page (`users.newsletter_copy`).
+- Under each homework, its teacher and staff see which children's parents ticked it (`homework_ticks`). Reports > Learning
+  has the last four weeks by class. Parents are told this next to the boxes, and it isn't in any report card or rating.
+- Parents see newsletters and homework in the app from that same moment (`newest_published`), not before.
 - Entries written after that email are in the app only.
 
 ### Announcements
 
+- The message can have headings, bold, lists and links (`src/components/RichTextField.jsx`), with a preview while
+  writing. It's kept as text with simple marks, read the same way by `src/lib/richText.js` and
+  `services/notify/rich_text.py`; change both together. **Email me a test** sends it to the writer only.
+- Every email has the school's logo and a button into the app (`services/notify/layout.py`), and a plain version with
+  the same words for programs that don't show it. Text parents write is never formatted.
 - Management and the Principal post to families, staff, everyone, or the families of one class. Teachers post
   to the families of classes they teach. Each is shown in the app and emailed once.
 - The author, Management or the Principal can correct or remove one. That changes the app only; nothing is
@@ -255,24 +311,58 @@ without a refresh.
 - When a file has both a list and attendance, the Principal picks which one to import. Attendance is only
   needed to bring back a year that was cleared.
 
+### Reports and report cards
+
+- A child's report card has a section for each class, even one with nothing recorded yet: attendance, stars, levels and
+  comments. A teacher sees only their own classes' part. **Progress** opens it by the student's name, and each class
+  page has **Download all report cards**, one PDF with every student on a new page.
+- **Reports** has tabs for attendance, learning, enrollment, tuition, families and teachers. Tuition, teachers and
+  feedback are for the Principal only. Each count opens the names behind it; the PDF has no names.
+- Report cards are ready when every student has a level for each of the class's skills this school year, and a comment
+  from the quarter. During a quarter's first three weeks the page starts on the quarter before.
+- Tuition ahead adds up the bills already made and those `forecast` (`engine/tuition.py`) expects, by the same rules
+  as `sync_charges`. A test bills the months one by one and compares.
+- Numbers are in `queries/analytics.py`. Nothing here uses AI.
+
+### Finding and correcting people
+
+- **People** finds an account by the parent's or teacher's name, the email, or a child's name, and shows each family's
+  children with their classes and teachers. The Principal can edit names, phone and email there.
+- A new email starts working once the link sent to it is used (`email_changes`, 7 days). Then the person is logged out
+  everywhere and the old address is told. Someone who hasn't signed up yet is invited at the new address instead.
+- **Attendance** and **Progress** find a student by name and open them in one of their classes.
+- On the attendance page, arrows move from one Sunday to the next, and **Clear all marks** empties a day after asking.
+- **Give feedback** (Messages, and the chat) is a message to the Principal whose subject starts with "Feedback: ". The
+  Principal has a tab for them.
+- The question box is in the corner of every page for anyone logged in (`src/components/ChatCorner.jsx`).
+- When staff correct a teacher's newsletter, the teacher stays its author. Corrections after Tuesday morning aren't emailed.
+
 ### Tuition
 
 - The Principal sets the monthly and quarterly fee, sibling discount, due day and billed months, and
-  chooses monthly or quarterly per family (monthly by default). Only the Principal sees Payments.
+  chooses monthly or quarterly per child (monthly by default). Only the Principal sees Payments.
+- The first child pays the full fee and each one after it the discounted fee, in the order they were added. **Free
+  from child number** (empty by default) makes that child and any after it free. Saving the fees first shows how many
+  bills would be made, changed or removed (`POST /tuition/settings/preview`).
+- A family with children on both plans gets a bill for each plan, naming its children. The discount still counts all
+  the children together. While every child has the same plan it's kept in `family_plans`, which new brothers and
+  sisters follow; `student_plans` is used only when they differ. A child that is free and alone on a plan has no bill.
 - Charges are created 14 days before they're due for families with an approved child, starting with the
   month the first child was approved. If that month's due day has passed, they get 7 days.
 - **Upload** (`services/payments_xlsx.py`, `engine/payment_import.py`): many payments at once from an Excel list with
   a row per child: student, both parents' names and emails, plan, month, paid or not, amount, method and date. The
   app makes the list with the approved children in it. Every row is shown first; nothing is saved until it's confirmed.
   - A child is found by name, and by a parent's email or name or the Student no. when several share a name.
-  - The plan is changed first, then payments go on the bill for that month or quarter. An empty amount means
+  - The child's plan is changed first, then payments go on the bill for that month or quarter. An empty amount means
     everything still owed. A payment that's already there isn't added twice.
   - A child without a parent account is connected to the account with a parent's email. If there's none, one is made
     for the parent to activate by signing up. Nothing is emailed then, but payment reminders go to it as usual.
   - Both parents' names are kept (`family_parents`), shown in Who paid, and can be searched.
 - Current charges follow fee and enrollment changes until someone pays toward them, says they paid, or edits them.
 - A new due day or first/last month applies to bills that aren't due yet.
-- A quarter finishes on the plan it began with once anything in it is paid, so nobody is billed twice.
+- A child finishes a quarter on the plan it began with once its bill is paid toward, so nobody is billed twice.
+  **Families** shows the day the new plan starts.
+- **Who paid** is in alphabetical order by last name, with bills a parent says they paid on top.
 - Payments (cash, Zelle, PayPal, card, check, other) are recorded by hand. The app never moves money.
 - A parent can say **I sent a payment**. It counts only once the Principal confirms it. Reminders for that charge
   pause for up to 7 days. **Not received** emails the parent, and reminders start again.
@@ -282,7 +372,7 @@ without a refresh.
   - A receipt is ready only once its bill is paid in full. The yearly one leaves out bills that aren't.
   - The school's address and contact come from **Front page**, or the defaults in that file when they're empty.
   - Parents can add their home address on their Payments page. Only their own receipts show it.
-- Monthly and quarterly families each have their own number of days for the first reminder (1 to 14). The page
+- Monthly and quarterly bills each have their own number of days for the first reminder (1 to 14). The page
   shows the next dates for both.
 - Unpaid charges are emailed some days before the due date, on it, and then every 2 days until the
   payment is recorded or the charge is waived (`REMIND_EVERY_DAYS` in `app/services/engine/tuition.py`).
@@ -294,7 +384,11 @@ without a refresh.
 
 - Teachers list what a class works on, then set a level per student: Starting, Developing, On track,
   Mastered. Each change is kept, so the report shows where a child started.
-- 1 to 5 stars at a time, for behavior or class work. Every 5 stars in total make 1 point. Points are
+- Stars are given for one of the school's six values, which spell GROWTH (`models/enums.py`, `src/lib/values.js`). In a
+  class, the teacher picks a value and taps the students: every tap is 1 star, saved at once, with Undo. Older
+  stars, for behavior or class work, still count.
+- The report card shows the stars per value, this week (from Sunday), this school year, and each week in a chart.
+- Every 5 stars in total make 1 point. Points are
   shared across a child's classes, and spent points are deducted.
 - The student report (screen and PDF) shows attendance, stars, points, levels and comments. Parents see
   their own children's, staff everyone's, and teachers only the part from their own classes.
@@ -305,7 +399,7 @@ without a refresh.
 - Parents write to their children's teachers or ask the Principal. The other side gets an email.
 - The Principal can read every teacher conversation and sees each teacher's usual response time and
   unanswered messages. The Messages page tells parents and teachers this.
-- Teachers write a newsletter per class and Sunday. On Tuesday at 9 am school time, teachers who owe
+- Teachers write a newsletter per class and Sunday. On Monday at 9 am school time, teachers who owe
   one get one email. A Sunday counts only if attendance was taken; a class marked Other owes nothing.
 - **Ask** answers from the Principal's approved answers, the published classes and the fees. With
   `OPENAI_API_KEY` set, an OpenAI model words the reply; otherwise the closest answer is shown. The
@@ -316,6 +410,10 @@ without a refresh.
 
 - **Classes** — create, edit, publish/unpublish, reorder, delete. Assign or remove a teacher.
 - Add a child to a class directly (it lands as **Pending**), or remove one.
+- **Move a student to another class** (the Principal) does both in one step: the child stays approved, and the family
+  gets one email. Records stay with the class where they were made. The new class's attendance page shows the earlier
+  marks (`earlier`), and the new teacher sees the earlier class in the student's report. This also holds after removing
+  a child from one class and adding them to another.
 - Read-only view of the approval queue and of every roster, with family contact details so
   payments can be cross-checked.
 
@@ -517,12 +615,13 @@ with a named CHECK constraint (easier to migrate than native Postgres enums).
 | `enrollments` | `id, student_id, class_id, period, status, source, created_by, decided_by, decided_at, rejection_reason, created_at, updated_at` |
 | `waitlist_entries` | `id, student_id, class_id, priority, created_by, created_at` |
 | `sessions` | `id, user_id, token_hash, created_at, expires_at, last_used_at, user_agent` |
+| `email_changes` | `user_id, new_email, token_hash, expires_at` |
 | `email_codes` | `id, email, purpose, code_mac, expires_at, attempts, verified_at, completion_token_hash, completion_expires_at, consumed_at, created_at` |
 | `outbox_emails` | `id, to_email, template, params, attempts, next_attempt_at, sent_at, last_error, created_at` |
 | `audit_events` | `id, actor_id, action, entity_type, entity_id, details, created_at` |
 | `attendance_records` | `id, student_id, class_id, day, status, marked_by, updated_at` (one per child, class and day) |
 | `year_archives` | `id, filename, pdf, xlsx, student_count, enrollment_count, created_by, created_at` |
-| `tuition_settings`, `family_plans`, `tuition_charges`, `payments` | Tuition; amounts in whole cents (`app/models/tuition.py`) |
+| `tuition_settings`, `family_plans`, `student_plans`, `tuition_charges`, `payments` | Tuition; amounts in whole cents (`app/models/tuition.py`) |
 | `class_skills`, `skill_entries`, `teacher_comments`, `star_awards`, `point_redemptions` | Student progress (`app/models/progress.py`) |
 | `message_threads`, `thread_messages`, `thread_reads`, `newsletters`, `reminders_sent`, `school_answers`, `assistant_questions` | Communication (`app/models/communication.py`) |
 
@@ -729,13 +828,13 @@ Branch on `code`; `message` is already written for people and can be shown as-is
 | My children | `GET/POST /me/students` · `PATCH/DELETE /me/students/{id}` |
 | Family | `GET /me/overview` · `POST /enrollments` · `DELETE /enrollments/{id}` · `POST /waitlist` · `PATCH/DELETE /waitlist/{id}` |
 | Teacher | `GET /teacher/classes` · `POST/DELETE /teacher/classes/{id}/claim` |
-| Attendance | `GET /attendance/classes` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /attendance/report.pdf?start=&end=&quarter=&class_id=` · `GET /me/attendance` |
+| Attendance | `GET /attendance/classes` · `GET /attendance/students` · `GET /attendance/classes/{id}` · `PUT /attendance/classes/{id}/days/{day}` · `GET /attendance/report.pdf?start=&end=&quarter=&class_id=` · `GET /me/attendance` |
 | Tuition | `/tuition/settings`, `/tuition/families`, `/tuition/report(.pdf)`, `/tuition/charges/{id}`, `/tuition/payments/{id}` · `GET /me/payments` |
 | Progress | `/progress/classes/{id}`, `/progress/skills/{id}`, `/progress/entries/{kind}/{id}` · `GET /students/{id}/report(.pdf)` |
 | Communication | `/messages`, `/newsletters`, `/assistant` · `GET /me/newsletters` · `GET /me/alerts` |
 | School year | `GET /admin/enrollment.pdf` · `GET /admin/students.xlsx` · `POST /admin/year-reset` · `GET /admin/archives` · `GET /admin/archives/{id}/pdf` · `/xlsx` |
 | Admin classes | `GET/POST /admin/classes` · `GET/PATCH/DELETE /admin/classes/{id}` · `POST /admin/classes/{id}/move` · `PUT/DELETE /admin/classes/{id}/teacher` · `POST /admin/classes/{id}/enrollments` · `DELETE /admin/enrollments/{id}` · `DELETE /admin/waitlist/{id}` |
-| Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
+| Admin people | `GET/POST /admin/students` · `PATCH/DELETE /admin/students/{id}` · `GET/POST /admin/users` · `PATCH /admin/users/{id}` · `PUT /admin/users/{id}/email` (then `POST /auth/confirm-email`) · `POST /admin/users/{id}/revoke-sessions` · `GET /admin/audit` |
 | Approvals | `GET /admin/enrollments?status=&class_id=&period=` · `POST /admin/enrollments/{id}/approve` · `/reject` · `POST /admin/enrollments/approve-bulk` |
 
 117 paths in total. `GET /me/overview` is the family dashboard in one request: children, their
@@ -755,7 +854,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | `/attendance/classes*` | – | – | own | ✓ | ✓ |
 | `GET /me/attendance` | – | own | own | own | own |
 | `/assistant/answers*`, `/messages/oversight`, `/admin/import*`, `/admin/removals*`, `/tuition/settings`, `PATCH /tuition/charges/{id}` | – | – | – | – | ✓ |
-| Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings` | – | – | – | – | ✓ |
+| Rest of `/tuition/*` (family list, plans, report, payments, notices), `PUT /admin/follow-up-settings`, `/admin/checklist-items`, `/admin/portal-use`, `PUT /value-weeks/{sunday}` | – | – | – | – | ✓ |
 | `/progress/*`, `/newsletters*` | – | – | own | ✓ | ✓ |
 | `/messages*`, `/students/{id}/report`, `/assistant/ask`, `/me/*` | – | own | own | own | own |
 | `/admin/enrollment.pdf`, `/admin/students.xlsx`, `/admin/year-reset`, `/admin/archives*` | – | – | – | – | ✓ |
@@ -770,7 +869,7 @@ enrolments with status, and waitlist positions computed with a window function.
 | `PUT /school-info` | – | – | – | – | ✓ |
 | `GET /admin/insights` | – | – | – | ✓ (no tuition) | ✓ |
 | `GET /announcements` | – | ✓ | ✓ | ✓ | ✓ |
-| `POST/PUT/DELETE /announcements*`, `GET /announcements/audiences` | – | – | own classes, own posts | ✓ | ✓ |
+| `POST/PUT/DELETE /announcements*`, `GET /announcements/audiences`, `POST /announcements/test` | – | – | own classes, own posts | ✓ | ✓ |
 | `/admin/unlinked-students`, `/admin/students/{id}/link` | – | – | – | ✓ | ✓ |
 | `GET /calendar`, `GET /calendar.ics` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `/calendar/dates`, `/calendar/events*` | – | – | – | ✓ | ✓ |

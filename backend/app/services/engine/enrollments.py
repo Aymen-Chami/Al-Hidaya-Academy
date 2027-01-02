@@ -4,8 +4,9 @@ from sqlalchemy import delete, select, update
 
 from app.core import clock
 from app.core.errors import DomainError, not_found
-from app.models import classes_t, enrollments_t
+from app.models import classes_t, enrollments_t, users_t
 from app.models.enums import ACTIVE_STATUSES, EnrollmentSource, EnrollmentStatus, Period
+from app.models.user import teacher_label
 from app.services.engine import queries as q
 from app.services.engine.promotion import promote
 from app.services.engine.tx import Actor, EngineTx
@@ -132,6 +133,60 @@ async def drop(tx: EngineTx, actor: Actor, enrollment_id: int, *, as_staff: bool
         class_id=e["class_id"],
         status=EnrollmentStatus(e["status"]).value,
     )
+
+
+async def move(tx: EngineTx, actor: Actor, enrollment_id: int, class_id: int) -> int:
+    """The Principal moves a child to another class in one step. The status stays as it was, so the fee does too.
+    What was recorded stays with the old class, where the child's pages and the new teacher still find it."""
+    e = await _load_enrollment(tx, enrollment_id)
+    student = await q.require_student(tx, e["student_id"])
+    cls = await q.require_class(tx, class_id)
+    if e["status"] not in ACTIVE_STATUSES:
+        raise not_found("Enrollment")
+    if await q.active_in_class(tx, student.id, cls["id"]):
+        raise q.already_enrolled(student)
+    other = await q.active_in_period(tx, student.id, Period(cls["period"]))
+    if other is not None and other["id"] != e["id"]:
+        raise q.period_conflict(student, other)
+    if await q.seats_taken(tx, cls["id"]) >= cls["capacity"]:
+        raise DomainError("CLASS_FULL", "That class is already full.")
+    await tx.session.execute(delete(enrollments_t).where(enrollments_t.c.id == e["id"]))
+    new_id = await q.upsert_enrollment(
+        tx,
+        student_id=student.id,
+        cls=cls,
+        status=EnrollmentStatus(e["status"]),
+        source=EnrollmentSource(e["source"]),
+        created_by=actor.id,
+        decided_by=e["decided_by"],
+        decided_at=e["decided_at"],
+    )
+    await q.delete_waitlist_entry(tx, student.id, cls["id"])
+    await promote(tx, [e["class_id"]])
+    teacher = None
+    if cls["teacher_id"]:
+        u = users_t.c
+        stmt = select(u.first_name, u.last_name, u.display_name).where(u.id == cls["teacher_id"])
+        teacher = teacher_label(*(await tx.session.execute(stmt)).one())
+    tx.email(
+        student.family_email,
+        "class_changed",
+        student_name=student.name,
+        old_class=e["class_name"],
+        class_name=cls["name"],
+        period_label=Period(cls["period"]).label,
+        teacher=teacher,
+    )
+    tx.audit(
+        actor,
+        "enrollment.moved",
+        "enrollment",
+        new_id,
+        student_id=student.id,
+        class_id=cls["id"],
+        from_class_id=e["class_id"],
+    )
+    return new_id
 
 
 async def approve(tx: EngineTx, actor: Actor, enrollment_id: int) -> None:

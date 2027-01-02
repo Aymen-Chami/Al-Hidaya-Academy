@@ -120,6 +120,13 @@ async def post_announcement(body: AnnouncementIn, user: CanTeachUser) -> Created
         return CreatedOut(id=await announcements.post(tx, actor(user), **body.model_dump()))
 
 
+@router.post("/announcements/test", status_code=status.HTTP_204_NO_CONTENT)
+async def test_announcement(body: AnnouncementEditIn, user: CanTeachUser) -> None:
+    """Emails it to the person writing it, and nobody else, to see how it looks."""
+    async with engine_tx() as tx:
+        tx.email(user.email, "announcement", title=f"Test: {body.title}", body=body.body)
+
+
 @router.put("/announcements/{announcement_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def edit_announcement(announcement_id: int, body: AnnouncementEditIn, user: CanTeachUser) -> None:
     """Corrects what the app shows. Nothing is emailed again."""
@@ -160,6 +167,7 @@ async def get_insights(user: AdminUser, session: SessionDep) -> InsightsOut:
             "attendance": await insights.attendance_by_day(session),
             "classes": await insights.class_sizes(session),
             "follow_up": await reports.follow_up(session),
+            "followed_up": await reports.followed_up(session),
             "latest_day": await reports.latest_day(session),
             "missing_safety": await reports.missing_safety(session),
             "tuition": await insights.tuition_by_month(session) if principal else None,

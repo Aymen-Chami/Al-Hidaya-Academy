@@ -14,6 +14,7 @@ from app.schemas.admin import (
     AdminStudentUpdateIn,
     AuditEventOut,
     UserCreateIn,
+    UserEmailIn,
     UserOut,
     UserUpdateIn,
 )
@@ -82,7 +83,7 @@ async def list_users(
     user: AdminUser,
     session: SessionDep,
     role: Role | None = None,
-    q: Annotated[str | None, Query(max_length=100, description="Search name or email")] = None,
+    q: Annotated[str | None, Query(max_length=100, description="Search name, email, or a child's name")] = None,
 ) -> list[UserOut]:
     return [UserOut.model_validate(u) for u in await admin.list_users(session, role=role, q=q)]
 
@@ -109,6 +110,15 @@ async def update_user(user_id: int, body: UserUpdateIn, user: PrincipalUser, ses
             changes[field] = None
     async with engine_tx() as tx:
         await people.update_user(tx, actor(user), user_id, changes)
+    return await _user_out(session, user_id)
+
+
+@router.put("/users/{user_id}/email")
+async def change_user_email(user_id: int, body: UserEmailIn, user: PrincipalUser, session: SessionDep) -> UserOut:
+    """Sends a link to the new address; it replaces the old one when the link is used. Sending the current
+    address cancels a change that's waiting."""
+    async with engine_tx() as tx:
+        await people.change_email(tx, actor(user), user_id, body.email)
     return await _user_out(session, user_id)
 
 

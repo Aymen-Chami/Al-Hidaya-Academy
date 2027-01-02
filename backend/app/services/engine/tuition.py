@@ -1,11 +1,14 @@
 """Tuition charges and payments. The app records payments made elsewhere; it never moves money."""
 
 from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
 from app.core.errors import DomainError, not_found
@@ -17,12 +20,14 @@ from app.models import (
     payment_notices_t,
     payments_t,
     receipt_addresses_t,
+    student_plans_t,
     students_t,
     tuition_settings_t,
     users_t,
 )
 from app.models.enums import EnrollmentStatus, TuitionPlan
 from app.services.engine.tx import Actor, EngineTx
+from app.services.queries.tuition import child_plan
 
 # Charges appear this long before they're due, so parents can see (and pay) them early.
 SHOW_DAYS_BEFORE_DUE = 14
@@ -35,12 +40,18 @@ NOTICE_PAUSE_DAYS = 7
 REMIND_FROM_HOUR = 9  # school time, so nobody is emailed in the night
 
 
-def fee_for(children: int, fee_cents: int, sibling_discount_percent: int) -> int:
-    """Full fee for the first child, the discounted fee for each one after."""
-    if children <= 0:
+def child_fee(place: int, fee_cents: int, sibling_discount_percent: int, free_from_child: int | None = None) -> int:
+    """What the family's `place`-th child (from 1, in the order they were added) costs: the full fee for the
+    first, the discounted fee after that, and nothing from `free_from_child` on."""
+    if free_from_child and place >= free_from_child:
         return 0
-    sibling = round(fee_cents * (100 - sibling_discount_percent) / 100)
-    return fee_cents + (children - 1) * sibling
+    return fee_cents if place == 1 else round(fee_cents * (100 - sibling_discount_percent) / 100)
+
+
+def fee_for(children: int, fee_cents: int, sibling_discount_percent: int, free_from_child: int | None = None) -> int:
+    """A whole family on one plan."""
+    places = range(1, children + 1)
+    return sum(child_fee(n, fee_cents, sibling_discount_percent, free_from_child) for n in places)
 
 
 async def get_settings_row(tx: EngineTx) -> Any | None:
@@ -61,165 +72,276 @@ async def save_settings(tx: EngineTx, actor: Actor, values: dict[str, Any]) -> N
     await sync_charges(tx)
 
 
+async def settings_effect(tx: EngineTx, actor: Actor, values: dict[str, Any]) -> dict[str, int]:
+    """Saves the fees and says what that did to the bills. For a preview, which undoes the transaction."""
+
+    async def amounts() -> dict[int, int]:
+        return dict((await tx.session.execute(select(charges_t.c.id, charges_t.c.amount_cents))).tuples().all())
+
+    before = await amounts()
+    await save_settings(tx, actor, values)
+    after = await amounts()
+    return {
+        "added": len(after.keys() - before.keys()),
+        "removed": len(before.keys() - after.keys()),
+        "changed": sum(before[i] != after[i] for i in before.keys() & after.keys()),
+        "before_cents": sum(before.values()),
+        "after_cents": sum(after.values()),
+    }
+
+
 async def set_plan(tx: EngineTx, actor: Actor, family_id: int, plan: TuitionPlan, *, sync: bool = True) -> None:
-    """Switches how a family pays. Untouched current and coming charges are replaced; once something
-    has been paid in a quarter, that quarter finishes on the old plan."""
+    """Switches how all of a family's children are paid for. Bills nobody has touched are replaced; what has
+    been paid toward stays, and the children on it change with the next quarter."""
     if not (await tx.session.execute(select(users_t.c.id).where(users_t.c.id == family_id))).first():
         raise not_found("Family")
     stmt = pg_insert(family_plans_t).values(family_id=family_id, plan=plan)
     await tx.session.execute(stmt.on_conflict_do_update(index_elements=["family_id"], set_={"plan": plan}))
-    await tx.session.execute(
-        delete(charges_t).where(
-            charges_t.c.family_id == family_id,
-            charges_t.c.plan != plan,
-            charges_t.c.period_end >= clock.school_today(),
-            charges_t.c.locked.is_(False),
-            ~select(payments_t.c.id).where(payments_t.c.charge_id == charges_t.c.id).exists(),
-            ~select(payment_notices_t.c.id).where(payment_notices_t.c.charge_id == charges_t.c.id).exists(),
-        )
-    )
+    own = select(students_t.c.id).where(students_t.c.family_id == family_id)
+    await tx.session.execute(delete(student_plans_t).where(student_plans_t.c.student_id.in_(own)))
     tx.audit(actor, "tuition.plan_set", "user", family_id, plan=plan.value)
     if sync:
         await sync_charges(tx)
 
 
-async def sync_charges(tx: EngineTx) -> None:
-    """Brings charges up to date with the fees and approved enrollments. Safe to run any time.
+async def set_student_plan(
+    tx: EngineTx, actor: Actor, student_id: int, plan: TuitionPlan, *, sync: bool = True
+) -> None:
+    """Switches how one child is paid for. Brothers and sisters keep their plan."""
+    s = students_t.c
+    family_id = (await tx.session.execute(select(s.family_id).where(s.id == student_id))).scalar_one_or_none()
+    if family_id is None:
+        raise not_found("Student with a family account")
+    stmt = (
+        select(s.id, child_plan)
+        .outerjoin(student_plans_t, student_plans_t.c.student_id == s.id)
+        .outerjoin(family_plans_t, family_plans_t.c.family_id == s.family_id)
+        .where(s.family_id == family_id)
+    )
+    plans = {r.id: r.plan or TuitionPlan.MONTHLY for r in await tx.session.execute(stmt)} | {student_id: plan}
+    if len(set(plans.values())) == 1:  # all the same: say so once, and a new brother or sister follows it
+        await set_plan(tx, actor, family_id, plan, sync=sync)
+        return
+    stmt = pg_insert(student_plans_t).values([{"student_id": i, "plan": p} for i, p in plans.items()])
+    await tx.session.execute(
+        stmt.on_conflict_do_update(index_elements=["student_id"], set_={"plan": stmt.excluded.plan})
+    )
+    tx.audit(actor, "tuition.plan_set", "student", student_id, plan=plan.value)
+    if sync:
+        await sync_charges(tx)
 
-    Creates what's missing, and re-prices current or coming charges nobody has touched: paid toward,
-    edited, or said they paid. Those not due yet also follow changes to the due day and the billed months.
-    A family is billed only from the month its first child was approved."""
+
+@dataclass
+class _Child:
+    id: int
+    name: str
+    since: date  # approved, at the school
+    plan: TuitionPlan
+
+
+async def _billed_children(session: AsyncSession) -> dict[int, list[_Child]]:
+    """Each family's approved children, in the order they were added, which is the order discounts go by."""
+    s, e = students_t.c, enrollments_t.c
+    stmt = (
+        select(s.family_id, s.id, s.first_name, s.last_name, child_plan)
+        .add_columns(func.min(func.coalesce(e.decided_at, e.created_at)).label("since"))
+        .join(enrollments_t, e.student_id == s.id)
+        .join(users_t, users_t.c.id == s.family_id)
+        .outerjoin(student_plans_t, student_plans_t.c.student_id == s.id)
+        .outerjoin(family_plans_t, family_plans_t.c.family_id == s.family_id)
+        .where(e.status == EnrollmentStatus.APPROVED, users_t.c.is_active.is_(True))
+        .group_by(s.id, student_plans_t.c.plan, family_plans_t.c.plan)
+        .order_by(s.id)
+    )
+    zone = clock.school_now().tzinfo
+    out = defaultdict(list)
+    for r in await session.execute(stmt):
+        since = r.since.astimezone(zone).date()
+        out[r.family_id].append(_Child(r.id, f"{r.first_name} {r.last_name}", since, r.plan or TuitionPlan.MONTHLY))
+    return out
+
+
+def _billed_months(s: dict[str, Any]) -> dict[Span, list[Span]]:
+    """quarter -> its billed months"""
+    months: dict[Span, list[Span]] = defaultdict(list)
+    day = s["first_month"].replace(day=1)
+    while day <= s["last_month"]:
+        months[quarter_of(day)].append(month_of(day))
+        day = next_month(day)
+    return months
+
+
+async def sync_charges(tx: EngineTx) -> None:
+    """Brings charges up to date with the fees, plans and approved enrollments. Safe to run any time.
+
+    Creates what's missing, and re-prices or replaces current or coming charges nobody has touched: paid
+    toward, edited, or said they paid. Those not due yet also follow changes to the due day and the billed
+    months. A family has one charge per period and plan, for the children on that plan. A child is billed only
+    from the month it was approved, or its brother or sister on the same plan was."""
     s = await get_settings_row(tx)
     if s is None:
         return
     today = clock.school_today()
-    families = (
-        await tx.session.execute(
-            select(
-                students_t.c.family_id,
-                func.count(students_t.c.id.distinct()).label("children"),
-                func.min(func.coalesce(enrollments_t.c.decided_at, enrollments_t.c.created_at)).label("since"),
-                family_plans_t.c.plan,
-            )
-            .join(enrollments_t, enrollments_t.c.student_id == students_t.c.id)
-            .join(users_t, users_t.c.id == students_t.c.family_id)
-            .outerjoin(family_plans_t, family_plans_t.c.family_id == students_t.c.family_id)
-            .where(enrollments_t.c.status == EnrollmentStatus.APPROVED, users_t.c.is_active.is_(True))
-            .group_by(students_t.c.family_id, family_plans_t.c.plan)
-        )
-    ).all()
-    names: dict[int, list[str]] = defaultdict(list)
-    for r in await tx.session.execute(
-        select(students_t.c.family_id, students_t.c.first_name, students_t.c.last_name)
-        .where(
-            students_t.c.id.in_(
-                select(enrollments_t.c.student_id).where(enrollments_t.c.status == EnrollmentStatus.APPROVED)
-            )
-        )
-        .order_by(students_t.c.id)
-    ):
-        names[r.family_id].append(f"{r.first_name} {r.last_name}")
+    families = await _billed_children(tx.session)
     paid = (
         select(payments_t.c.charge_id, func.sum(payments_t.c.amount_cents).label("paid"))
         .group_by(payments_t.c.charge_id)
         .subquery()
     )
-    existing: dict[int, dict[date, Any]] = defaultdict(dict)
+    existing: dict[int, list[Any]] = defaultdict(list)
     for c in await tx.session.execute(
         select(charges_t, paid.c.paid, payment_notices_t.c.id.label("notice"))
         .outerjoin(paid, paid.c.charge_id == charges_t.c.id)
         .outerjoin(payment_notices_t, payment_notices_t.c.charge_id == charges_t.c.id)
     ):
-        existing[c.family_id][c.period_start] = c
+        existing[c.family_id].append(c)
 
     def untouched(c: Any) -> bool:
         return not c.locked and not c.paid and c.notice is None
 
-    # Nobody left enrolled: drop charges for periods that haven't started and nobody touched.
-    enrolled = {f.family_id for f in families}
-    stale = [
-        c.id
-        for fid, by_start in existing.items()
-        if fid not in enrolled
-        for c in by_start.values()
-        if c.period_start > today and untouched(c)
-    ]
-    if stale:
-        await tx.session.execute(delete(charges_t).where(charges_t.c.id.in_(stale)))
-
-    months: dict[Span, list[Span]] = defaultdict(list)  # quarter -> its billed months
-    day = s["first_month"].replace(day=1)
-    while day <= s["last_month"]:
-        months[quarter_of(day)].append(month_of(day))
-        day = next_month(day)
-
-    # The billed months changed: drop charges that no longer fit and aren't due yet.
+    months = _billed_months(s)
     spans_by_plan = {
         TuitionPlan.MONTHLY: {m.start: m for billed in months.values() for m in billed},
         TuitionPlan.QUARTERLY: {
             billed[0].start: Span(billed[0].start, billed[-1].end, quarter.label) for quarter, billed in months.items()
         },
     }
-    for by_start in existing.values():
-        for start, c in list(by_start.items()):
-            if start not in spans_by_plan[c.plan] and c.due_date > today and untouched(c):
-                await tx.session.execute(delete(charges_t).where(charges_t.c.id == c.id))
-                del by_start[start]
 
-    for fam in families:
-        since = fam.since.astimezone(clock.school_now().tzinfo).date()
-        mine = existing[fam.family_id]
+    stale: set[int] = set()
+    for family_id, charges in existing.items():
+        for c in charges:
+            if untouched(c) and (
+                # Nobody is left enrolled, and the period hasn't started.
+                (family_id not in families and c.period_start > today)
+                # The billed months changed, and it isn't due yet.
+                or (c.period_start not in spans_by_plan[c.plan] and c.due_date > today)
+            ):
+                stale.add(c.id)
+
+    fees = {TuitionPlan.MONTHLY: s["monthly_cents"], TuitionPlan.QUARTERLY: s["quarterly_cents"]}
+    for family_id, children in families.items():
+        place = {child.id: n for n, child in enumerate(children, start=1)}
         for quarter, quarter_months in months.items():
-            begun = {c.plan for start, c in mine.items() if quarter.start <= start <= quarter.end}
-            # A quarter keeps the plan it began on, so a family is never billed twice or skipped.
-            plan = next(iter(begun)) if len(begun) == 1 else fam.plan or TuitionPlan.MONTHLY
-            if plan == TuitionPlan.QUARTERLY:
-                spans = [spans_by_plan[plan][quarter_months[0].start]]
-                fee = s["quarterly_cents"]
-            else:
-                spans, fee = quarter_months, s["monthly_cents"]
-            amount = fee_for(fam.children, fee, s["sibling_discount_percent"])
-            for span in spans:
-                due = span.start.replace(day=s["due_day"])
-                if span.end < since:
+            here = [
+                c for c in existing[family_id] if quarter.start <= c.period_start <= quarter.end and c.id not in stale
+            ]
+            wanted: dict[TuitionPlan, list[_Child]] = defaultdict(list)
+            for child in children:
+                wanted[_plan_in(quarter, child, here, untouched, today)].append(child)
+            for plan, group in list(wanted.items()):
+                discount = s["sibling_discount_percent"], s["free_from_child"]
+                amount = sum(child_fee(place[child.id], fees[plan], *discount) for child in group)
+                if amount == 0 and fees[plan]:  # only free children: there's no bill to send
+                    del wanted[plan]
                     continue
-                current = mine.get(span.start)
-                if current is None and plan == TuitionPlan.QUARTERLY:  # paid before the billed months changed
-                    current = next((c for start, c in mine.items() if quarter.start <= start <= quarter.end), None)
-                if current is None:
-                    if due - timedelta(days=SHOW_DAYS_BEFORE_DUE) > today:
+                terms = {
+                    "amount_cents": amount,
+                    "full_cents": fees[plan] * len(group),
+                    "children": len(group),
+                    "child_ids": [child.id for child in group],
+                    "child_names": ", ".join(child.name for child in group),
+                }
+                spans = quarter_months
+                if plan == TuitionPlan.QUARTERLY:
+                    spans = [spans_by_plan[plan][quarter_months[0].start]]
+                for span in spans:
+                    if span.end < min(child.since for child in group):
                         continue
-                    if due < today <= span.end:
-                        due = today + timedelta(days=LATE_JOINER_DAYS)
-                    await tx.session.execute(
-                        insert(charges_t).values(
-                            family_id=fam.family_id,
-                            plan=plan,
-                            label=span.label,
-                            period_start=span.start,
-                            period_end=span.end,
-                            due_date=due,
-                            children=fam.children,
-                            child_names=", ".join(names[fam.family_id]),
-                            amount_cents=amount,
-                            created_at=clock.utcnow(),
-                        )
-                    )
-                elif span.end >= today and untouched(current):
-                    values: dict[str, Any] = {}
-                    now = {
-                        "amount_cents": amount,
-                        "children": fam.children,
-                        "child_names": ", ".join(names[fam.family_id]),
-                    }
-                    if any(getattr(current, k) != v for k, v in now.items()):
-                        values = now
-                    created = current.created_at.astimezone(clock.school_now().tzinfo).date()
-                    joined_late = created > span.start and current.due_date == created + timedelta(LATE_JOINER_DAYS)
-                    if due != current.due_date and min(due, current.due_date) > today and not joined_late:
-                        values |= {"due_date": due, "reminded_before_at": None}
-                    if values:
-                        await tx.session.execute(update(charges_t).where(charges_t.c.id == current.id).values(**values))
+                    current = next((c for c in here if c.plan == plan and c.period_start == span.start), None)
+                    if current is None and plan == TuitionPlan.QUARTERLY:  # paid before the billed months changed
+                        current = next((c for c in here if c.plan == plan), None)
+                    due = span.start.replace(day=s["due_day"])
+                    if current is None:
+                        await _add_charge(tx, family_id, plan, span, due, terms, today)
+                    elif span.end >= today and untouched(current):
+                        await _update_charge(tx, current, span, due, terms, today)
+            # The children on it moved to the other plan. If they left the school instead, a period that has
+            # started stays for the Principal to decide.
+            for c in here:
+                if c.plan not in wanted and c.period_end >= today and untouched(c):
+                    moved = c.child_ids is None or any(i in place for i in c.child_ids)
+                    if moved or c.period_start > today:
+                        stale.add(c.id)
+    if stale:
+        await tx.session.execute(delete(charges_t).where(charges_t.c.id.in_(stale)))
+
+
+async def forecast(session: AsyncSession, until: date) -> tuple[list[dict[str, Any]], int]:
+    """Bills due by `until` that haven't been made yet, worked out as sync_charges will if nothing changes, as
+    {plan, due_date, amount_cents}. And how many children are free now."""
+    s = (await session.execute(select(tuition_settings_t))).mappings().first()
+    if s is None:
+        return [], 0
+    today = clock.school_today()
+    families = await _billed_children(session)
+    has_payment = select(payments_t.c.id).where(payments_t.c.charge_id == charges_t.c.id).exists()
+    has_notice = select(payment_notices_t.c.id).where(payment_notices_t.c.charge_id == charges_t.c.id).exists()
+    existing: dict[int, list[Any]] = defaultdict(list)
+    for c in await session.execute(select(charges_t, has_payment.label("paid"), has_notice.label("notice"))):
+        existing[c.family_id].append(c)
+
+    def untouched(c: Any) -> bool:
+        return not (c.locked or c.paid or c.notice)
+
+    fees = {TuitionPlan.MONTHLY: s["monthly_cents"], TuitionPlan.QUARTERLY: s["quarterly_cents"]}
+    out = []
+    for family_id, children in families.items():
+        place = {child.id: n for n, child in enumerate(children, start=1)}
+        for quarter, months in _billed_months(dict(s)).items():
+            if quarter.end < today or quarter.start > until:
+                continue
+            here = [c for c in existing[family_id] if quarter.start <= c.period_start <= quarter.end]
+            made = {(c.plan, c.period_start) for c in here}
+            groups: dict[TuitionPlan, list[_Child]] = defaultdict(list)
+            for child in children:
+                groups[_plan_in(quarter, child, here, untouched, today)].append(child)
+            for plan, group in groups.items():
+                if plan == TuitionPlan.QUARTERLY and any(c.plan == plan for c in here):
+                    continue
+                terms = s["sibling_discount_percent"], s["free_from_child"]
+                amount = sum(child_fee(place[child.id], fees[plan], *terms) for child in group)
+                for span in months if plan == TuitionPlan.MONTHLY else months[:1]:
+                    due = span.start.replace(day=s["due_day"])
+                    if amount and today <= due <= until and (plan, span.start) not in made:
+                        out.append({"plan": plan, "due_date": due, "amount_cents": amount})
+    first_free = s["free_from_child"]
+    free = sum(max(len(c) - first_free + 1, 0) for c in families.values()) if first_free else 0
+    return out, free
+
+
+def covers(charge: Any, student_id: int) -> bool:
+    return charge.child_ids is None or student_id in charge.child_ids
+
+
+def _plan_in(quarter: Span, child: _Child, charges: list[Any], untouched: Callable[[Any], bool], today: date):
+    """The plan a child is on for a quarter: its own, unless a bill that can't be changed any more already
+    has it on the other one, so nobody is billed twice or skipped. `charges` are the family's in that quarter."""
+    fixed = {c.plan for c in charges if covers(c, child.id) and (not untouched(c) or c.period_end < today)}
+    if not fixed and quarter.end < today:  # over: nothing new is made for a child that joined it late
+        fixed = {c.plan for c in charges}
+    return child.plan if child.plan in fixed or not fixed else next(iter(fixed))
+
+
+async def _add_charge(
+    tx: EngineTx, family_id: int, plan: TuitionPlan, span: Span, due: date, terms: dict[str, Any], today: date
+) -> None:
+    if due - timedelta(days=SHOW_DAYS_BEFORE_DUE) > today:
+        return
+    if due < today <= span.end:
+        due = today + timedelta(days=LATE_JOINER_DAYS)
+    period = {"label": span.label, "period_start": span.start, "period_end": span.end, "due_date": due}
+    values = {"family_id": family_id, "plan": plan, **period, **terms, "created_at": clock.utcnow()}
+    await tx.session.execute(insert(charges_t).values(**values))
+
+
+async def _update_charge(tx: EngineTx, current: Any, span: Span, due: date, terms: dict[str, Any], today: date) -> None:
+    values = terms if any(getattr(current, k) != v for k, v in terms.items()) else {}
+    created = current.created_at.astimezone(clock.school_now().tzinfo).date()
+    joined_late = created > span.start and current.due_date == created + timedelta(LATE_JOINER_DAYS)
+    if due != current.due_date and min(due, current.due_date) > today and not joined_late:
+        values = {**values, "due_date": due, "reminded_before_at": None}
+    if values:
+        await tx.session.execute(update(charges_t).where(charges_t.c.id == current.id).values(**values))
 
 
 async def _require_charge(tx: EngineTx, charge_id: int) -> tuple[Any, int]:
@@ -427,6 +549,14 @@ async def send_reminders(tx: EngineTx) -> int:
         if newly_due or max(last) + timedelta(days=REMIND_EVERY_DAYS) <= today:
             batches.append((charges, True))
 
+    # Two bills for one family can look alike, so these also say which children each is for.
+    mixed = set(
+        (
+            await tx.session.execute(
+                select(students_t.c.family_id).join(student_plans_t, student_plans_t.c.student_id == students_t.c.id)
+            )
+        ).scalars()
+    )
     for charges, due_now in batches:
         tx.email(
             charges[0].email,
@@ -434,7 +564,7 @@ async def send_reminders(tx: EngineTx) -> int:
             first_name=charges[0].first_name,
             charges=[
                 {
-                    "label": c.label,
+                    "label": f"{c.label} ({c.child_names})" if c.family_id in mixed else c.label,
                     "amount": f"${(c.amount_cents - c.paid) / 100:,.2f}",
                     "due_date": f"{c.due_date:%B} {c.due_date.day}, {c.due_date.year}",
                 }

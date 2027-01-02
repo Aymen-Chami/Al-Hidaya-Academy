@@ -69,6 +69,13 @@ async def give_stars(tx: EngineTx, actor: Actor, class_id: int, student_id: int,
     return await _add(tx, actor, stars_t, "progress.stars", student_id, class_id=class_id, stars=stars, reason=reason)
 
 
+async def give_class_stars(
+    tx: EngineTx, actor: Actor, class_id: int, student_ids: list[int], stars: int, reason: str
+) -> list[int]:
+    """The same stars to several children, or none of them if one isn't in the class."""
+    return [await give_stars(tx, actor, class_id, sid, stars, reason) for sid in dict.fromkeys(student_ids)]
+
+
 async def redeem(tx: EngineTx, actor: Actor, class_id: int, student_id: int, points: int, prize: str) -> int:
     await _require_student_in_class(tx, actor, class_id, student_id)
     left = (await points_of(tx.session, student_id))["points_left"]

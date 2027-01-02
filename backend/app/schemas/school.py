@@ -7,7 +7,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from app.models.enums import AttendanceStatus, Audience, Period
 from app.schemas.common import Name, Schema
-from app.schemas.community import ChildRef, FollowUpOut, LatestDayOut, QuarterTuitionOut
+from app.schemas.community import ChildRef, FollowedUpOut, FollowUpOut, LatestDayOut, QuarterTuitionOut
 
 Text120 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
 Text40 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
@@ -167,6 +167,7 @@ class InsightsOut(Schema):
     attendance: list[DayAttendanceOut]
     classes: list[ClassSizeOut]
     follow_up: list[FollowUpOut]
+    followed_up: list[FollowedUpOut]
     latest_day: LatestDayOut | None
     missing_safety: list[ChildRef]
     # The Principal only:

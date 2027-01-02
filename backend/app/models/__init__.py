@@ -1,5 +1,5 @@
 from app.models.attendance import AttendanceRecord, YearArchive
-from app.models.auth import EmailCode, UserSession
+from app.models.auth import EmailChange, EmailCode, UserSession
 from app.models.communication import (
     Announcement,
     AssistantQuestion,
@@ -13,24 +13,40 @@ from app.models.communication import (
 )
 from app.models.community import (
     AbsenceReport,
+    ChecklistItem,
+    ChecklistTick,
     EnrollmentChange,
     EventSheet,
+    FollowUpDone,
     FollowUpSettings,
+    HomeStar,
     HomeworkDone,
     PaymentNotice,
+    PortalSettings,
+    PortalVisit,
     SchoolEvent,
     SheetItem,
     SheetSignup,
     TeacherPay,
+    TeacherThanks,
     TimeEntry,
     TimesheetAccess,
+    ValueWeek,
 )
 from app.models.enrollment import Enrollment, WaitlistEntry
 from app.models.outbox import AuditEvent, OutboxEmail
 from app.models.progress import ClassSkill, PointRedemption, SkillEntry, StarAward, TeacherComment
 from app.models.school_class import SchoolClass
 from app.models.student import Student, StudentSafety
-from app.models.tuition import FamilyParents, FamilyPlan, Payment, ReceiptAddress, TuitionCharge, TuitionSettings
+from app.models.tuition import (
+    FamilyParents,
+    FamilyPlan,
+    Payment,
+    ReceiptAddress,
+    StudentPlan,
+    TuitionCharge,
+    TuitionSettings,
+)
 from app.models.user import User
 
 # Core table handles, used by the enrollment engine and read queries (no ORM identity map involved).
@@ -41,6 +57,7 @@ enrollments_t = Enrollment.__table__
 waitlist_t = WaitlistEntry.__table__
 sessions_t = UserSession.__table__
 email_codes_t = EmailCode.__table__
+email_changes_t = EmailChange.__table__
 outbox_t = OutboxEmail.__table__
 audit_t = AuditEvent.__table__
 attendance_t = AttendanceRecord.__table__
@@ -50,6 +67,7 @@ announcements_t = Announcement.__table__
 school_info_t = SchoolInfo.__table__
 tuition_settings_t = TuitionSettings.__table__
 family_plans_t = FamilyPlan.__table__
+student_plans_t = StudentPlan.__table__
 charges_t = TuitionCharge.__table__
 payments_t = Payment.__table__
 receipt_addresses_t = ReceiptAddress.__table__
@@ -69,7 +87,15 @@ assistant_questions_t = AssistantQuestion.__table__
 absence_reports_t = AbsenceReport.__table__
 enrollment_changes_t = EnrollmentChange.__table__
 follow_up_settings_t = FollowUpSettings.__table__
+follow_ups_done_t = FollowUpDone.__table__
+portal_settings_t = PortalSettings.__table__
+portal_visits_t = PortalVisit.__table__
+checklist_items_t = ChecklistItem.__table__
+checklist_ticks_t = ChecklistTick.__table__
 homework_done_t = HomeworkDone.__table__
+value_weeks_t = ValueWeek.__table__
+home_stars_t = HomeStar.__table__
+teacher_thanks_t = TeacherThanks.__table__
 payment_notices_t = PaymentNotice.__table__
 school_events_t = SchoolEvent.__table__
 event_sheets_t = EventSheet.__table__
@@ -85,13 +111,18 @@ __all__ = [
     "AssistantQuestion",
     "AttendanceRecord",
     "AuditEvent",
+    "ChecklistItem",
+    "ChecklistTick",
     "ClassSkill",
+    "EmailChange",
     "EmailCode",
     "Enrollment",
     "EnrollmentChange",
     "EventSheet",
     "FamilyPlan",
+    "FollowUpDone",
     "FollowUpSettings",
+    "HomeStar",
     "HomeworkDone",
     "MessageThread",
     "Newsletter",
@@ -99,6 +130,8 @@ __all__ = [
     "Payment",
     "PaymentNotice",
     "PointRedemption",
+    "PortalSettings",
+    "PortalVisit",
     "ReminderSent",
     "SchoolAnswer",
     "SchoolClass",
@@ -109,9 +142,11 @@ __all__ = [
     "SkillEntry",
     "StarAward",
     "Student",
+    "StudentPlan",
     "StudentSafety",
     "TeacherComment",
     "TeacherPay",
+    "TeacherThanks",
     "ThreadMessage",
     "ThreadRead",
     "TimeEntry",
@@ -120,6 +155,7 @@ __all__ = [
     "TuitionSettings",
     "User",
     "UserSession",
+    "ValueWeek",
     "WaitlistEntry",
     "YearArchive",
     "absence_reports_t",
@@ -130,8 +166,11 @@ __all__ = [
     "attendance_t",
     "audit_t",
     "charges_t",
+    "checklist_items_t",
+    "checklist_ticks_t",
     "classes_t",
     "comments_t",
+    "email_changes_t",
     "email_codes_t",
     "enrollment_changes_t",
     "enrollments_t",
@@ -139,12 +178,16 @@ __all__ = [
     "family_parents_t",
     "family_plans_t",
     "follow_up_settings_t",
+    "follow_ups_done_t",
+    "home_stars_t",
     "homework_done_t",
     "messages_t",
     "newsletters_t",
     "outbox_t",
     "payment_notices_t",
     "payments_t",
+    "portal_settings_t",
+    "portal_visits_t",
     "receipt_addresses_t",
     "redemptions_t",
     "reminders_sent_t",
@@ -157,13 +200,16 @@ __all__ = [
     "skill_entries_t",
     "skills_t",
     "stars_t",
+    "student_plans_t",
     "students_t",
     "teacher_pay_t",
+    "teacher_thanks_t",
     "thread_reads_t",
     "threads_t",
     "time_entries_t",
     "timesheet_access_t",
     "tuition_settings_t",
     "users_t",
+    "value_weeks_t",
     "waitlist_t",
 ]

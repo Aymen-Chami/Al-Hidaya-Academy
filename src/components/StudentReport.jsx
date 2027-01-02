@@ -4,9 +4,13 @@ import { useCallback, useState } from "react";
 import { Download, Star, Undo2 } from "lucide-react";
 import { progressApi } from "../api/endpoints";
 import { useAction, useResource } from "../lib/hooks";
-import { LEVELS, STARS_PER_POINT, STAR_REASONS, formatDate, fullName, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
+import { LEVELS, STARS_PER_POINT, formatDate, fullName, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
 import { cx } from "../lib/cx";
+import { starReason } from "../lib/values";
 import { ActionButton, ErrorState, Field, LoadingState } from "./ui";
+import { ValueBadges, WeeklyStars } from "./Values";
+
+const LINES_SHOWN = 5;
 
 export default function StudentReport({ studentId, notify, version = 0, onUndo, title }) {
   const today = toDay(new Date());
@@ -49,8 +53,56 @@ export default function StudentReport({ studentId, notify, version = 0, onUndo, 
   );
 }
 
+// One class: how often they came, what they're working on, and what the teacher wrote.
+function ClassReport({ c, comments }) {
+  const a = c.attendance;
+  const started = c.skills.some((s) => s.history.length > 0);
+  return (
+    <section className="class-report" aria-label={c.name}>
+      <h3 className="report__heading">{c.name}</h3>
+      <p className="muted">{[periodLabel(c.period), c.teacher].filter(Boolean).join(" · ")}</p>
+      <p>
+        {a.rate == null ? "No attendance yet" : `Attendance ${a.rate}%: ${a.on_time} on time, ${a.tardy} tardy, ${a.absent} absent`}
+        {c.stars > 0 && ` · ${plural(c.stars, "star")}`}
+      </p>
+      {!started && c.comments.length === 0 && <p className="muted">No progress recorded yet.</p>}
+      <ul className="rows">
+        {started &&
+          c.skills.map((s) => {
+            const now = s.history.at(-1);
+            return (
+              <li key={s.name} className="rows__item skill-row">
+                <div className="rows__main">
+                  <p className="rows__title">{s.name}</p>
+                  {s.history.length > 1 && <p className="muted">{`Was ${LEVELS[s.history[0].level]} on ${formatDate(s.history[0].created_at)}`}</p>}
+                  {now?.note && <p>{now.note}</p>}
+                </div>
+                <LevelMeter level={now?.level ?? 0} wide />
+              </li>
+            );
+          })}
+        {c.comments.map(comments)}
+      </ul>
+    </section>
+  );
+}
+
+// Newest first. Parents see one line per day, value and teacher; staff see each entry, to take one back.
+function starsAndPrizes(r, each) {
+  const lines = new Map();
+  for (const s of r.stars) {
+    const key = each ? s.id : [toDay(new Date(s.created_at)), s.reason, s.teacher, s.class_name].join("|");
+    const line = lines.get(key);
+    if (line) Object.assign(line, { stars: line.stars + s.stars, created_at: line.created_at > s.created_at ? line.created_at : s.created_at });
+    else lines.set(key, { ...s, kind: "stars" });
+  }
+  return [...lines.values(), ...r.redemptions.map((x) => ({ ...x, kind: "redemptions" }))].sort((x, y) => y.created_at.localeCompare(x.created_at));
+}
+
 function ReportBody({ r, undo, busy }) {
-  const { attendance: a, points: p } = r;
+  const [all, setAll] = useState(false);
+  const list = starsAndPrizes(r, Boolean(undo));
+  const { attendance: a, points: p, growth: g } = r;
   const Undo = ({ kind, entry }) =>
     undo && entry.can_undo ? (
       <ActionButton className="icon-btn" busy={busy === `undo-${kind}-${entry.id}`} onClick={() => undo(kind, entry.id)} aria-label="Take this back" title="Take this back">
@@ -58,11 +110,23 @@ function ReportBody({ r, undo, busy }) {
       </ActionButton>
     ) : null;
 
+  const comments = (c) => (
+    <li key={c.id} className="rows__item">
+      <div className="rows__main">
+        <p className="prewrap">{c.body}</p>
+        <p className="muted">{[c.teacher, formatDate(c.created_at)].filter(Boolean).join(" · ")}</p>
+      </div>
+      <Undo kind="comments" entry={entries.get(c.id) ?? c} />
+    </li>
+  );
+  const entries = new Map(r.comments.map((c) => [c.id, c]));
+  const loose = r.comments.filter((c) => c.class_id == null);
+
   return (
     <>
       <dl className="facts">
         <Fact label="Attendance" value={a.rate == null ? "–" : `${a.rate}%`} note={`${a.on_time} on time, ${a.tardy} tardy, ${a.absent} absent`} progress={a.rate} />
-        <Fact label="Stars" value={r.stars_in_range} note={`${p.stars} in total`} />
+        <Fact label="Stars this week" value={g.week} note={`${g.year} this school year`} />
         <Fact
           label="Points left"
           value={p.points_left}
@@ -72,75 +136,54 @@ function ReportBody({ r, undo, busy }) {
         />
       </dl>
 
-      <h3 className="report__heading">Progress</h3>
-      {r.skills.length === 0 ? (
-        <p className="muted">No progress recorded in these dates.</p>
-      ) : (
-        <ul className="rows">
-          {r.skills.map((s) => {
-            const now = s.history.at(-1);
-            return (
-              <li key={`${s.class_name}-${s.name}`} className="rows__item skill-row">
-                <div className="rows__main">
-                  <p className="rows__title">{s.name}</p>
-                  <p className="muted">
-                    {s.class_name}
-                    {s.history.length > 1 && ` · was ${LEVELS[s.history[0].level]} on ${formatDate(s.history[0].created_at)}`}
-                  </p>
-                  {now.note && <p>{now.note}</p>}
-                </div>
-                <LevelMeter level={now.level} wide />
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <h3 className="report__heading">Growing in our values</h3>
+      <p className="muted">{`${plural(r.stars_in_range, "star")} in these dates${g.other > 0 ? `, ${g.other} of them from before we used the values` : ""}.`}</p>
+      <ValueBadges values={g.values} />
+      <WeeklyStars weeks={g.weeks} />
 
-      <h3 className="report__heading">Teacher comments</h3>
-      {r.comments.length === 0 ? (
-        <p className="muted">No comments in these dates.</p>
-      ) : (
-        <ul className="rows">
-          {r.comments.map((c) => (
-            <li key={c.id} className="rows__item">
-              <div className="rows__main">
-                <p className="prewrap">{c.body}</p>
-                <p className="muted">{[c.teacher, c.class_name, formatDate(c.created_at)].filter(Boolean).join(" · ")}</p>
-              </div>
-              <Undo kind="comments" entry={c} />
-            </li>
-          ))}
-        </ul>
+      {r.classes.length === 0 && <p className="muted">Not in any class in these dates.</p>}
+      {r.classes.map((c) => (
+        <ClassReport key={c.id} c={c} comments={comments} />
+      ))}
+      {loose.length > 0 && (
+        <>
+          <h3 className="report__heading">Other comments</h3>
+          <ul className="rows">{loose.map(comments)}</ul>
+        </>
       )}
 
       <h3 className="report__heading">Stars and prizes</h3>
       <p className="muted">Every 5 stars make 1 point. Points can be exchanged for prizes in class.</p>
       <ul className="rows">
-        {[...r.stars.map((s) => ({ ...s, kind: "stars" })), ...r.redemptions.map((x) => ({ ...x, kind: "redemptions" }))]
-          .sort((x, y) => y.created_at.localeCompare(x.created_at))
-          .map((e) => (
-            <li key={`${e.kind}-${e.id}`} className="rows__item">
-              <div className="rows__main">
-                <p className="rows__title">
-                  {e.kind === "stars" ? (
-                    <>
-                      <span className="stars" role="img" aria-label={plural(e.stars, "star")}>
-                        {Array.from({ length: e.stars }, (_, i) => (
-                          <Star key={i} size={16} fill="currentColor" aria-hidden="true" />
-                        ))}
-                      </span>{" "}
-                      {STAR_REASONS[e.reason]}
-                    </>
-                  ) : (
-                    `Prize: ${e.prize} (${plural(e.points, "point")} used)`
-                  )}
-                </p>
-                <p className="muted">{[e.teacher, e.class_name, formatDate(e.created_at)].filter(Boolean).join(" · ")}</p>
-              </div>
-              <Undo kind={e.kind} entry={e} />
-            </li>
-          ))}
+        {(all ? list : list.slice(0, LINES_SHOWN)).map((e) => (
+          <li key={`${e.kind}-${e.id}`} className="rows__item">
+            <div className="rows__main">
+              <p className="rows__title">
+                {e.kind === "stars" ? (
+                  <>
+                    <span className="stars" role="img" aria-label={plural(e.stars, "star")}>
+                      {e.stars > 5 && e.stars}
+                      {Array.from({ length: e.stars > 5 ? 1 : e.stars }, (_, i) => (
+                        <Star key={i} size={16} fill="currentColor" aria-hidden="true" />
+                      ))}
+                    </span>{" "}
+                    {starReason(e.reason)}
+                  </>
+                ) : (
+                  `Prize: ${e.prize} (${plural(e.points, "point")} used)`
+                )}
+              </p>
+              <p className="muted">{[e.teacher, e.class_name, formatDate(e.created_at)].filter(Boolean).join(" · ")}</p>
+            </div>
+            <Undo kind={e.kind} entry={e} />
+          </li>
+        ))}
       </ul>
+      {list.length > LINES_SHOWN && (
+        <button type="button" className="btn btn--link" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show the latest" : `Show all ${list.length}`}
+        </button>
+      )}
     </>
   );
 }

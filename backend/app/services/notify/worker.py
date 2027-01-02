@@ -15,10 +15,11 @@ from sqlalchemy import delete, select, update
 from app.core import clock
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models import email_codes_t, outbox_t, sessions_t
+from app.models import email_codes_t, outbox_t, portal_visits_t, sessions_t
 from app.services.notify.backends import EmailBackend, get_backend
 from app.services.notify.outbox import register_wake_callback, unregister_wake_callback
-from app.services.notify.templates import SECRET_PARAMS, render
+from app.services.notify.templates import SECRET_PARAMS, render_email
+from app.services.queries.visits import KEEP
 
 log = logging.getLogger(__name__)
 
@@ -69,8 +70,8 @@ class OutboxWorker:
 
         for row in rows:
             try:
-                subject, body = render(row.template, row.params)
-                await self.backend.send(row.to_email, subject, body)
+                subject, body, html = render_email(row.template, row.params)
+                await self.backend.send(row.to_email, subject, body, html)
             except Exception as exc:
                 attempts = row.attempts + 1
                 if attempts >= s.outbox_max_attempts:
@@ -97,6 +98,7 @@ class OutboxWorker:
         now = clock.utcnow()
         async with get_db().sessionmaker() as session, session.begin():
             await session.execute(delete(sessions_t).where(sessions_t.c.expires_at < now))
+            await session.execute(delete(portal_visits_t).where(portal_visits_t.c.day < (now - KEEP).date()))
             await session.execute(delete(email_codes_t).where(email_codes_t.c.created_at < now - timedelta(days=1)))
             await session.execute(
                 delete(outbox_t).where(outbox_t.c.sent_at.is_not(None), outbox_t.c.sent_at < now - timedelta(days=30))

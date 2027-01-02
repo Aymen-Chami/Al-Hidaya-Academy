@@ -100,7 +100,31 @@ async def mark(app, teacher, cls, kid, status="on_time"):
         assert (await c.put(f"{V1}/attendance/classes/{cls}/days/{SUNDAY}", json=body)).status_code == 204
 
 
-async def test_newsletter_reminder_goes_once_on_tuesday_to_those_who_owe_one(app, at):
+async def test_a_thank_you_can_be_set_aside_by_the_teacher_only(app, frozen_clock):
+    teacher, _, fam, _ = await taught_family()
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, fam) as p, await f.login(app, teacher) as t, await f.login(app, principal) as boss:
+
+        async def watched():
+            return (await boss.get(f"{V1}/messages/oversight")).json()["teachers"][0]
+
+        thread = (await start(p, teacher, "Thank you!")).json()["id"]
+        url = f"{V1}/messages/{thread}"
+        assert (await t.get(url)).json()["can_settle"] and not (await p.get(url)).json()["can_settle"]
+        assert not (await boss.get(url)).json()["can_settle"]
+        for other in (p, boss):
+            assert (await other.post(f"{url}/settle")).status_code == 404
+        assert (await t.post(f"{url}/settle")).status_code == 204
+        assert (await watched())["waiting"] == 0 and not (await t.get(url)).json()["can_settle"]
+        frozen_clock.advance(hours=90)
+        await p.post(f"{url}/replies", json={"body": "One more thing?"})
+        assert (await watched())["waiting"] == 1  # a new question waits again
+        frozen_clock.advance(hours=3)
+        await t.post(f"{url}/replies", json={"body": "Sure"})
+        assert (await watched())["typical_hours"] == 3.0
+
+
+async def test_newsletter_reminder_goes_once_on_monday_to_those_who_owe_one(app, at):
     teacher, cls, fam, kid = await taught_family()
     done, done_cls, _, done_kid = await taught_family()
     await mark(app, teacher, cls, kid)
@@ -110,7 +134,7 @@ async def test_newsletter_reminder_goes_once_on_tuesday_to_those_who_owe_one(app
         assert r.status_code == 204
 
     sent = []
-    for day, hour in ((5, 17), (6, 15), (6, 17), (6, 20), (7, 17), (8, 17)):
+    for day, hour in ((4, 20), (5, 15), (5, 17), (5, 20), (6, 15), (6, 17)):
         at(day, hour)
         await run_scheduled()
         sent.append(len(await f.outbox("newsletter_reminder")))
@@ -125,15 +149,17 @@ async def test_newsletter_reminder_goes_once_on_tuesday_to_those_who_owe_one(app
         assert r.json()["error"]["code"] == "INVALID_WEEK"
     async with await f.login(app, fam) as c:
         assert [n["covered"] for n in (await c.get(f"{V1}/me/newsletters")).json()] == ["Arabic letters"]
+        at(6, 15)  # parents see it from Tuesday at 9 am, with the email
+        assert (await c.get(f"{V1}/me/newsletters")).json() == (await c.get(f"{V1}/me/homework")).json() == []
 
 
 async def test_no_newsletter_reminder_when_school_was_closed(app, at):
     teacher, cls, _, kid = await taught_family()
-    at(6)
+    at(5)
     await run_scheduled()  # nobody took attendance
     at(4)
     await mark(app, teacher, cls, kid, "other")
-    at(6)
+    at(5)
     await run_scheduled()
     assert await f.outbox("newsletter_reminder") == []
 
@@ -146,7 +172,8 @@ async def add_answer(app, question, answer, **more):
 
 async def ask(app, question, user=None):
     async with await f.login(app, user or await f.create_user()) as c:
-        return (await c.post(f"{V1}/assistant/ask", json={"question": question})).json()
+        got = (await c.post(f"{V1}/assistant/ask", json={"question": question})).json()
+        return {k: v for k, v in got.items() if k not in ("topic", "more")}  # see test_guide.py
 
 
 async def test_assistant_without_ai_uses_only_published_answers(app):
@@ -199,3 +226,30 @@ async def test_assistant_has_a_daily_limit(app, monkeypatch, frozen_clock):
     assert results[2]["error"]["code"] == "TOO_MANY_QUESTIONS"
     frozen_clock.now += timedelta(days=1, minutes=1)
     assert "answer" in await ask(app, "hours?", fam)
+
+
+async def test_a_correction_by_the_principal_keeps_the_teachers_name(app):
+    teacher, cls, fam, _ = await taught_family()
+    principal = await f.create_user(Role.PRINCIPAL)
+    for who, text in ((teacher, "Surah Al-Fatihah"), (principal, "Surah Al-Fatiha")):
+        async with await f.login(app, who) as c:
+            assert (await c.put(f"{V1}/newsletters/{cls}/2026-09-06", json={"covered": text})).status_code == 204
+    async with await f.login(app, fam) as c:
+        [letter] = (await c.get(f"{V1}/me/newsletters")).json()
+    assert letter["covered"] == "Surah Al-Fatiha" and teacher.first_name in letter["teacher"]
+
+
+async def test_people_can_be_found_by_a_childs_name_with_classes_and_teachers(app):
+    teacher, cls, fam, kid = await taught_family()
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, principal) as c:
+        [child] = (await c.get(f"{V1}/admin/students", params={"family_id": fam.id})).json()
+        [person] = (await c.get(f"{V1}/admin/users", params={"q": child["first_name"].upper()})).json()
+        staff = (await c.get(f"{V1}/admin/users", params={"role": "teacher"})).json()
+        everyone = (await c.get(f"{V1}/attendance/students")).json()
+    assert person["id"] == fam.id and [k["id"] for k in person["children"]] == [kid]
+    assert teacher.first_name in person["children"][0]["classes"][0]["teacher"]
+    assert len(staff[0]["teaches"]) == 1
+    assert [(s["student_id"], s["class_ids"]) for s in everyone] == [(kid, [cls])]
+    async with await f.login(app, await f.create_user(Role.TEACHER)) as c:
+        assert (await c.get(f"{V1}/attendance/students")).json() == []

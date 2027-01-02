@@ -190,7 +190,13 @@ async def seed_portal(tx, principal, staff, families, class_ids, children) -> No
     memorization = await progress.add_skill(tx, teacher, quran, "Memorization: Juz Amma")
     for skill, level in ((reading, 1), (reading, 2), (memorization, 3)):
         await progress.set_level(tx, teacher, skill, zaid, level, None)
-    for sid, stars, reason in ((zaid, 5, StarReason.CLASSWORK), (zaid, 4, StarReason.BEHAVIOR), (hana, 3, "behavior")):
+    for sid, stars, reason in (
+        (zaid, 2, StarReason.EXCELLENCE),
+        (zaid, 3, StarReason.RESPECT),
+        (zaid, 1, StarReason.BROTHERHOOD),
+        (zaid, 1, StarReason.GRACE),
+        (hana, 3, StarReason.PATIENCE),
+    ):
         await progress.give_stars(tx, teacher, quran, sid, stars, reason)
     await progress.add_comment(tx, teacher, quran, zaid, "Zaid listens well and is reading with more confidence.")
     await people.save_safety(

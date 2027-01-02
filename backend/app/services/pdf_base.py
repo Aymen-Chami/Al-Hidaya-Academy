@@ -25,6 +25,10 @@ class SchoolPDF(FPDF):
         self.add_page()
         if blank:
             return
+        self.logo()
+
+    def logo(self) -> None:
+        """At the top of the page."""
         logo = self.image(LOGO, x=self.l_margin, y=self.t_margin - 3, w=48, alt_text="Al Hidayah Academy")
         self.set_y(self.t_margin + logo.rendered_height)
 

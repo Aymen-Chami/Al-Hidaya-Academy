@@ -2,13 +2,14 @@
 
 from fastapi import APIRouter, status
 
-from app.api.deps import AdminUser, SessionDep, actor
+from app.api.deps import AdminUser, PrincipalUser, SessionDep, actor
 from app.core.errors import not_found
 from app.schemas.admin import (
     AdminClassOut,
     ClassCreateIn,
     ClassUpdateIn,
     MoveIn,
+    MoveStudentIn,
     StaffEnrollIn,
     StaffEnrollOut,
     TeacherAssignIn,
@@ -103,6 +104,13 @@ async def remove_enrollment(enrollment_id: int, user: AdminUser) -> None:
     """Remove a child from a class (the family is emailed; the seat goes to the waitlist)."""
     async with engine_tx() as tx:
         await enrollments.drop(tx, actor(user), enrollment_id, as_staff=True)
+
+
+@router.post("/enrollments/{enrollment_id}/move", status_code=status.HTTP_204_NO_CONTENT)
+async def move_student(enrollment_id: int, body: MoveStudentIn, user: PrincipalUser) -> None:
+    """To another class, with one email to the family. Attendance and progress so far are kept."""
+    async with engine_tx() as tx:
+        await enrollments.move(tx, actor(user), enrollment_id, body.class_id)
 
 
 @router.delete("/waitlist/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)

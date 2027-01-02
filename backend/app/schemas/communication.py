@@ -59,6 +59,7 @@ class MessageOut(Schema):
 
 class ThreadDetailOut(ThreadOut):
     can_reply: bool
+    can_settle: bool  # someone is waiting for this person, who may say no answer is needed
     messages: list[MessageOut]
 
 
@@ -86,6 +87,15 @@ class NewsletterIn(Schema):
     homework: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
 
 
+class HomeworkTicksOut(Schema):
+    done: list[str]
+    not_yet: list[str]
+
+
+class NewsletterCopy(Schema):
+    on: bool
+
+
 class ClassNewsletterOut(Schema):
     id: int
     name: str
@@ -93,6 +103,7 @@ class ClassNewsletterOut(Schema):
     teacher: TeacherRef | None
     covered: str | None
     homework: str | None
+    ticks: HomeworkTicksOut | None  # once parents can see the homework
     updated_at: datetime | None
     missing: bool
 
@@ -121,14 +132,51 @@ class AskIn(Schema):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
 
 
+class GuideTopicOut(Schema):
+    id: str
+    section: str
+    title: str
+    words: str  # also found by these
+    page: str  # the page it happens on
+    steps: list[str]
+    tip: str | None
+
+
+class GuideStartOut(Schema):
+    page: str
+    text: str
+
+
+class RoleGuideOut(Schema):
+    role: Role
+    start: list[GuideStartOut]
+    topics: list[GuideTopicOut]
+
+
+class GuideOut(Schema):
+    guides: list[RoleGuideOut]  # the reader's own first
+
+
 class AskOut(Schema):
     answer: str
     answered: bool
     used_ai: bool
+    topic: GuideTopicOut | None  # when the answer is from the guide
+    more: list[GuideTopicOut]  # others that may help
+
+
+class RemovedOut(Schema):
+    removed: int
+
+
+class AskerOut(Schema):
+    name: str
+    role: Role
 
 
 class AskedOut(Schema):
     id: int
+    by: AskerOut | None  # None for questions from before people were told
     question: str
     answer: str
     answered: bool

@@ -5,6 +5,7 @@ from app.core.config import get_settings
 from app.schemas.auth import (
     ChangePasswordIn,
     CompletionTokenOut,
+    ConfirmEmailIn,
     EmailIn,
     LoginIn,
     MeOut,
@@ -16,6 +17,8 @@ from app.schemas.auth import (
 from app.schemas.common import Message
 from app.services.auth import flows
 from app.services.auth.sessions import revoke_token
+from app.services.engine import people
+from app.services.engine.tx import engine_tx
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -122,6 +125,13 @@ async def reset_complete(body: ResetCompleteIn, request: Request, response: Resp
     )
     _set_session_cookie(response, token)
     return MeOut.model_validate(user)
+
+
+@router.post("/confirm-email")
+async def confirm_email(body: ConfirmEmailIn) -> EmailIn:
+    """Uses the link sent to someone's new address. Returns the email they log in with from now on."""
+    async with engine_tx() as tx:
+        return EmailIn(email=await people.confirm_email(tx, body.token))
 
 
 # ------------------------------------------------------------------ me

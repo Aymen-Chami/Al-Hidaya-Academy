@@ -1,7 +1,7 @@
 // Conversations. Parents write to their children's teachers or ask the school a question; the
 // Principal answers school questions and can follow every teacher conversation and response time.
 import { useCallback, useState } from "react";
-import { ChevronLeft, Clock, MessageCircle, PenLine, Send } from "lucide-react";
+import { ChevronLeft, Clock, Lightbulb, MessageCircle, PenLine, Send } from "lucide-react";
 import { messagesApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
@@ -10,17 +10,19 @@ import { useAction, useResource } from "../lib/hooks";
 import { ROLE_LABELS } from "../auth/context";
 import { formatDateTime, formatHours, plural } from "../lib/domain";
 
-export default function MessagesView({ notify, onChanged, params }) {
+export default function MessagesView({ notify, navigate, onChanged, params }) {
   const { user } = useAuth();
   const principal = isPrincipal(user);
   const [tab, setTab] = useState(params.get("show") === "teachers" ? "teachers" : "mine");
-  const [open, setOpen] = useState(null); // thread id, or "new"
+  const [open, setOpen] = useState(params.get("new") === "feedback" ? "feedback" : null); // thread id, "new" or "feedback"
   const back = () => {
     setOpen(null);
+    if (params.has("new")) navigate("messages"); // so the link can open it again
     onChanged();
   };
 
   if (open === "new") return <NewThread notify={notify} onBack={back} onSent={setOpen} />;
+  if (open === "feedback") return <Feedback notify={notify} onBack={back} onSent={setOpen} />;
   if (open) return <Thread id={open} notify={notify} onBack={back} onRead={onChanged} />;
   return (
     <div className="page">
@@ -34,10 +36,18 @@ export default function MessagesView({ notify, onChanged, params }) {
             : "New messages are also sent to your email. The Principal can read conversations between parents and teachers."
         }
         actions={
-          <button type="button" className="btn btn--primary" onClick={() => setOpen("new")}>
-            <PenLine size={16} aria-hidden="true" />
-            New message
-          </button>
+          <>
+            {user.role === "family" && (
+              <button type="button" className="btn btn--ghost" onClick={() => setOpen("feedback")}>
+                <Lightbulb size={16} aria-hidden="true" />
+                Give feedback
+              </button>
+            )}
+            <button type="button" className="btn btn--primary" onClick={() => setOpen("new")}>
+              <PenLine size={16} aria-hidden="true" />
+              New message
+            </button>
+          </>
         }
       />
       {principal && (
@@ -48,28 +58,34 @@ export default function MessagesView({ notify, onChanged, params }) {
             onChange={setTab}
             options={[
               { value: "mine", label: "My messages" },
+              { value: "feedback", label: "Feedback" },
               { value: "teachers", label: "Teachers' conversations" },
             ]}
           />
         </div>
       )}
-      {tab === "mine" ? <MyThreads onOpen={setOpen} /> : <Oversight onOpen={setOpen} />}
+      {tab === "teachers" ? <Oversight onOpen={setOpen} /> : <MyThreads key={tab} onOpen={setOpen} feedbackOnly={tab === "feedback"} />}
     </div>
   );
 }
 
-function MyThreads({ onOpen }) {
+// Feedback is a message to the Principal whose subject starts like this.
+const FEEDBACK = "Feedback: ";
+const TOPICS = ["Classes and teaching", "Communication", "Tuition and payments", "This app", "Something else"];
+
+function MyThreads({ onOpen, feedbackOnly }) {
   const threads = useResource(messagesApi.threads, { interval: 15000 });
   if (threads.loading) return <LoadingState label="Loading messages…" />;
   if (!threads.data) return <ErrorState error={threads.error} onRetry={threads.reload} />;
-  if (threads.data.length === 0) {
+  const shown = feedbackOnly ? threads.data.filter((t) => t.subject.startsWith(FEEDBACK)) : threads.data;
+  if (shown.length === 0) {
     return (
-      <EmptyState icon={MessageCircle} title="No messages yet">
-        Start one with the New message button.
+      <EmptyState icon={feedbackOnly ? Lightbulb : MessageCircle} title={feedbackOnly ? "No feedback yet" : "No messages yet"}>
+        {feedbackOnly ? "What parents send with the Give feedback button appears here." : "Start one with the New message button."}
       </EmptyState>
     );
   }
-  return <ThreadList threads={threads.data} onOpen={onOpen} />;
+  return <ThreadList threads={shown} onOpen={onOpen} />;
 }
 
 function ThreadList({ threads, onOpen }) {
@@ -205,11 +221,52 @@ function Thread({ id, notify, onBack, onRead }) {
               <Send size={16} aria-hidden="true" />
               Send
             </ActionButton>
+            {t.can_settle && (
+              <ActionButton className="btn btn--ghost" busy={busy === "settle"} onClick={() => run("settle", () => messagesApi.settle(id), { success: "Marked as not needing an answer.", after: thread.reload })}>
+                No answer needed
+              </ActionButton>
+            )}
           </form>
         ) : (
           <p className="notice">You're viewing this conversation as Principal. The parent and teacher don't see that you opened it.</p>
         )}
       </section>
+    </div>
+  );
+}
+
+// A message to the Principal with its subject chosen from a list, so there's less to fill in.
+function Feedback({ notify, onBack, onSent }) {
+  const [topic, setTopic] = useState(TOPICS[0]);
+  const [body, setBody] = useState("");
+  const { run, busy } = useAction(notify);
+  const submit = async (e) => {
+    e.preventDefault();
+    const sent = await run("send", () => messagesApi.start({ kind: "school", subject: FEEDBACK + topic, body: body.trim() }), { success: "Thank you for your feedback." });
+    if (sent) onSent(sent.id);
+  };
+  return (
+    <div className="page">
+      <BackButton onClick={onBack} />
+      <PageHeader title="Give feedback" description="It goes to the Principal with your name, so they can answer you." />
+      <form className="panel stack" onSubmit={submit}>
+        <Field label="What is it about?">
+          <select className="input" value={topic} onChange={(e) => setTopic(e.target.value)}>
+            {TOPICS.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Your feedback">
+          <textarea className="input" rows={6} maxLength={4000} required value={body} placeholder="What works well, or what could be better?" onChange={(e) => setBody(e.target.value)} />
+        </Field>
+        <div>
+          <ActionButton type="submit" className="btn btn--primary" busy={busy === "send"} disabled={!body.trim()}>
+            <Send size={16} aria-hidden="true" />
+            Send
+          </ActionButton>
+        </div>
+      </form>
     </div>
   );
 }

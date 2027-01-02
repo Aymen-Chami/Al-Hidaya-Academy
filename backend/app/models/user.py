@@ -23,6 +23,8 @@ class User(Base):
     )
     is_active: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     email_verified_at: Mapped[datetime | None]
+    # Teachers and the Principal get every class's newsletter in one email, unless they turn it off.
+    newsletter_copy: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     failed_login_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     last_failed_login_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

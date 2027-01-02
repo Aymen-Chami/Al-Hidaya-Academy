@@ -1,9 +1,13 @@
+from email import message_from_bytes
+
 from app.core.config import get_settings
 from app.core.errors import DomainError
 from app.models.enums import Period, Role
 from app.services.engine import enrollments
 from app.services.engine.tx import engine_tx
-from app.services.notify.templates import TEMPLATES, render
+from app.services.notify.backends import build_message
+from app.services.notify.rich_text import to_html, to_plain
+from app.services.notify.templates import TEMPLATES, render, render_email
 from app.services.notify.worker import OutboxWorker
 from tests import factories as f
 
@@ -70,6 +74,7 @@ async def test_worker_retries_with_backoff_then_gives_up(mail, frozen_clock):
 
 def test_every_template_renders():
     samples = {
+        "days": 7,
         "code": "123456",
         "ttl_minutes": 15,
         "first_name": "Aisha",
@@ -100,9 +105,81 @@ def test_every_template_renders():
         "body": "Salaam",
         "sunday": "October 4",
         "classes": ["Seerah"],
+        "hours": True,
+        "left": ["Seerah: take attendance"],
+        "visited": True,
+        "old_class": "Arabic",
+        "teacher": "Aisha K.",
+        "value": "Give Grace",
+        "stars": [{"child": "Zaid", "stars": 1}],
     }
     digest = [{"name": "Seerah", "covered": "Badr", "homework": None, "teacher": "Aisha K."}]
     digest[0] |= {"period": "Period 2", "children": ["Zaid"]}
     for name in TEMPLATES:
-        subject, body = render(name, samples | ({"classes": digest} if name == "weekly_newsletter" else {}))
+        subject, body = render(name, samples | ({"classes": digest} if name.endswith("_newsletter") else {}))
         assert subject and body and "Al Hidayah" in body
+        params = samples | ({"classes": digest} if name.endswith("_newsletter") else {})
+        same_subject, same_body, html = render_email(name, params)
+        assert (same_subject, same_body) == (subject, body) and "cid:" in html
+        assert ("/#/" in html) != name.endswith("_code")  # a button, except where a code has to be typed
+
+
+MESSAGE = """Assalamu alaikum,
+
+## What to bring
+- A **water** bottle
+- See https://example.org/list.
+
+1. Park
+2. Walk
+[Register here](https://example.org/a?b=1&c=2) <script>alert(1)</script>
+Snack: 2 * 3 ** odd"""
+
+
+def test_formatting_becomes_html_and_nothing_else_can():
+    html = to_html(MESSAGE, formatted=True)
+    for part in (
+        "What to bring</h2>",
+        "A <strong>water</strong> bottle</li>",
+        '<a href="https://example.org/list"',
+        "</a>.</li>",
+        '<a href="https://example.org/a?b=1&amp;c=2"',
+        ">Register here</a>",
+        "&lt;script&gt;alert(1)&lt;/script&gt;",
+        "2 * 3 ** odd",
+    ):
+        assert part in html, part
+    assert html.count("<li") == 4 and "<script" not in html
+    assert "href" not in to_html("[x](javascript:alert(1))", formatted=True)
+    assert '"onmouseover' not in to_html('https://x.org/"onmouseover=alert(1)', formatted=True)
+
+
+def test_the_plain_version_has_the_words_without_the_marks():
+    plain = to_plain(MESSAGE)
+    assert "What to bring\n- A water bottle" in plain and "##" not in plain
+    assert "Register here (https://example.org/a?b=1&c=2)" in plain
+
+
+def test_text_from_parents_is_not_formatted():
+    html = to_html("**hi** [bank](https://evil.example)\n## x")
+    assert "<strong>" not in html and ">bank</a>" not in html and "<h2" not in html
+
+
+def test_the_message_has_both_versions_and_the_logo():
+    subject, body, html = render_email("announcement", {"title": "Eid <party>", "body": "**Join** us"})
+    msg = build_message("School <a@example.com>", "b@example.com", subject, body, html)
+    plain, related = msg.iter_parts()
+    page, image = related.iter_parts()
+    assert plain.get_content().startswith("Join us") and "<strong>Join</strong>" in page.get_content()
+    assert "Eid &lt;party&gt;" in page.get_content()
+    assert image["Content-ID"] == "<logo@alhidayah>" and image.get_content()[:4] == b"\x89PNG"
+    assert message_from_bytes(msg.as_bytes()).is_multipart()
+
+
+async def test_a_test_announcement_goes_only_to_the_writer(app):
+    principal = await f.create_user(Role.PRINCIPAL)
+    await f.create_family()
+    async with await f.login(app, principal) as c:
+        assert (await c.post("/api/v1/announcements/test", json={"title": "Hi", "body": "x"})).status_code == 204
+        assert (await c.get("/api/v1/announcements")).json() == []
+    assert [m["to_email"] for m in await f.outbox("announcement")] == [principal.email]

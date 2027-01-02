@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.models.enums import EventKind, ItemKind, PaymentMethod, db_enum
+from app.models.enums import EventKind, ItemKind, PaymentMethod, StarReason, db_enum
 
 
 class AbsenceReport(Base):
@@ -59,6 +59,37 @@ class HomeworkDone(Base):
     newsletter_id: Mapped[int] = mapped_column(ForeignKey("newsletters.id", ondelete="CASCADE"), primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ValueWeek(Base):
+    """What the Principal set for a Sunday's value of the week. Without a row or a value, the six take turns."""
+
+    __tablename__ = "value_weeks"
+
+    sunday: Mapped[date] = mapped_column(primary_key=True)
+    value: Mapped[StarReason | None] = mapped_column(db_enum(StarReason, "star_reason"))
+    note: Mapped[str | None] = mapped_column(String(300))
+
+
+class HomeStar(Base):
+    """A parent saw the value at home: one per child, value and day. Never counted in stars or points."""
+
+    __tablename__ = "home_stars"
+
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    value: Mapped[StarReason] = mapped_column(db_enum(StarReason, "star_reason"), primary_key=True)
+
+
+class TeacherThanks(Base):
+    """A family thanked a teacher, once a week at most."""
+
+    __tablename__ = "teacher_thanks"
+
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    family_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    sunday: Mapped[date] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime]
 
 
 class PaymentNotice(Base):
@@ -166,6 +197,59 @@ class FollowUpSettings(Base):
     low_rate_percent: Mapped[int]
 
     __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
+
+
+class FollowUpDone(Base):
+    """Someone talked with this child's family. The child leaves the follow-up list until they're absent
+    again after `day`."""
+
+    __tablename__ = "follow_ups_done"
+
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date]
+    note: Mapped[str | None] = mapped_column(String(300))
+    done_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    done_at: Mapped[datetime]
+
+
+class PortalVisit(Base):
+    """One row per person and day they opened the portal."""
+
+    __tablename__ = "portal_visits"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    visits: Mapped[int]
+    last_at: Mapped[datetime]
+
+
+class PortalSettings(Base):
+    """One row (id 1): after how many days away parents get a friendly email. No row or no days = none."""
+
+    __tablename__ = "portal_settings"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    miss_you_days: Mapped[int | None]
+
+    __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
+
+
+class ChecklistItem(Base):
+    """Something the Principal wants every teacher to do after class, besides what the app can see itself."""
+
+    __tablename__ = "checklist_items"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    since: Mapped[date]  # not expected on earlier days
+
+
+class ChecklistTick(Base):
+    __tablename__ = "checklist_ticks"
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("checklist_items.id", ondelete="CASCADE"), primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
 
 
 class EnrollmentChange(Base):

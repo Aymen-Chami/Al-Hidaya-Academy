@@ -3,12 +3,14 @@
 // "Full sheet" is the students × dates grid the school used to keep in Excel. Every change saves
 // straight away.
 import { useCallback, useId, useState } from "react";
-import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Download, CheckCheck, FileText, HeartPulse, TriangleAlert, Users } from "lucide-react";
+import { CalendarCheck, CalendarX, CheckCheck, ChevronLeft, ChevronRight, Download, Eraser, FileText, HeartPulse, TriangleAlert, Users } from "lucide-react";
 import { attendanceApi, safetyApi } from "../api/endpoints";
 import { isAdmin, useAuth } from "../auth/context";
-import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented, StatusPill } from "../components/ui";
+import SundayField from "../components/SundayField";
+import StudentMatches from "../components/StudentMatches";
+import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField, Segmented, StatusPill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
-import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, periodLabel, plural, schoolQuarters, toDay } from "../lib/domain";
+import { ATTENDANCE, PERIODS, formatDay, fullName, lastSunday, matchStudents, periodLabel, plural, schoolQuarters } from "../lib/domain";
 import { ClassSafety, SafetyDetails } from "../components/SafetyInfo";
 import { cx } from "../lib/cx";
 import { useDayOff } from "../lib/daysOff";
@@ -30,11 +32,8 @@ export default function AttendanceView({ notify, navigate, params }) {
   const classes = useResource(fetcher, { interval: 15000 });
   const off = useDayOff(day);
 
-  const dateField = (
-    <Field label="Date">
-      <input className="input" type="date" value={day} max={toDay(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} />
-    </Field>
-  );
+  const students = useResource(attendanceApi.students, { interval: 0 });
+  const dateField = <SundayField day={day} setDay={setDay} />;
   const marked = (classes.data ?? []).some((c) => c.marked_count > 0);
   const offNotice = off && (
     <p className="notice">
@@ -56,7 +55,7 @@ export default function AttendanceView({ notify, navigate, params }) {
       navigate("attendance");
       classes.reload();
     };
-    return <ClassAttendance key={openId} cls={open} day={day} dateField={dateField} offNotice={offNotice} onBack={back} notify={notify} />;
+    return <ClassAttendance key={openId} cls={open} day={day} dateField={dateField} offNotice={offNotice} onBack={back} notify={notify} lookFor={Number(params.get("student"))} />;
   }
 
   return (
@@ -77,9 +76,9 @@ export default function AttendanceView({ notify, navigate, params }) {
       />
       {reporting && <ReportPanel classes={classes.data ?? []} day={day} notify={notify} onClose={() => setReporting(false)} />}
       <ClassList
-        {...{ classes, day, dateField, offNotice, closed: Boolean(off) && !marked, period, setPeriod, query, setQuery }}
+        {...{ classes, day, dateField, offNotice, closed: Boolean(off) && !marked, period, setPeriod, query, setQuery, students: students.data }}
         emptyText={isAdmin(user) ? "Add a class first, then take attendance here." : "Once you have a class, you can take its attendance here."}
-        onOpen={(c) => navigate(`attendance?class=${c.id}`)}
+        onOpen={(c, s) => navigate(`attendance?class=${c.id}${s ? `&student=${s.student_id}` : ""}`)}
       />
     </div>
   );
@@ -156,11 +155,12 @@ function ReportPanel({ classes, day, notify, onClose }) {
 }
 
 // Every class this person can mark, grouped by period, with how far along each one is.
-function ClassList({ classes, day, dateField, offNotice, closed, period, setPeriod, query, setQuery, emptyText, onOpen }) {
+function ClassList({ classes, day, dateField, offNotice, closed, period, setPeriod, query, setQuery, students, emptyText, onOpen }) {
   const searchId = useId();
   const all = classes.data ?? [];
   const q = query.trim().toLowerCase();
   const found = all.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.teacher?.label ?? "").toLowerCase().includes(q));
+  const people = matchStudents(students, query);
   const periods = PERIODS.filter((p) => all.some((c) => c.period === p));
   const tab = periods.includes(period) ? period : "all";
   const shown = tab === "all" ? found : found.filter((c) => c.period === tab);
@@ -179,9 +179,10 @@ function ClassList({ classes, day, dateField, offNotice, closed, period, setPeri
     <>
       <div className="attendance-toolbar">
         {dateField}
-        {all.length > 1 && <SearchField id={searchId} query={query} setQuery={setQuery} label="Find a class" placeholder="Class or teacher" />}
+        {all.length > 0 && <SearchField id={searchId} query={query} setQuery={setQuery} label="Find a student or class" placeholder="Student, class or teacher" />}
       </div>
       {offNotice}
+      <StudentMatches found={people} classes={all} onOpen={onOpen} />
       {periods.length > 1 && (
         <div className="attendance-periods">
           <Segmented
@@ -202,9 +203,11 @@ function ClassList({ classes, day, dateField, offNotice, closed, period, setPeri
           {emptyText}
         </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState icon={CalendarX} title="No classes match">
-          Try another name or period.
-        </EmptyState>
+        people.length === 0 && (
+          <EmptyState icon={CalendarX} title="Nothing matches">
+            Try another name or period.
+          </EmptyState>
+        )
       ) : (
         <>
           <p className="attendance-hint">
@@ -243,7 +246,7 @@ function Progress({ cls: { student_count: total, marked_count: marked } }) {
   return <span className={`status-pill status-pill--${tone}`}>{text}</span>;
 }
 
-function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify }) {
+function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify, lookFor }) {
   const fetcher = useCallback(() => attendanceApi.sheet(cls.id), [cls.id]);
   const sheet = useResource(fetcher, { interval: 15000 });
   const fetchSafety = useCallback(() => safetyApi.classList(cls.id), [cls.id]);
@@ -261,6 +264,10 @@ function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify }) {
   };
   const notes = Object.fromEntries((sheet.data?.records ?? []).map((r) => [`${r.student_id}|${r.day}`, r.note]));
   const noteOf = (studentId, d) => notes[`${studentId}|${d}`] ?? "";
+
+  // From the class a student was in before this one: shown, but not changed here.
+  const earlier = Object.fromEntries((sheet.data?.earlier ?? []).map((m) => [`${m.student_id}|${m.day}`, m]));
+  const earlierOf = (studentId, d) => (markOf(studentId, d) ? null : earlier[`${studentId}|${d}`]);
 
   // Why a student is marked Other. Resolves to true once it's saved.
   const saveNote = (studentId, d, note) =>
@@ -285,7 +292,7 @@ function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify }) {
 
   const students = sheet.data?.students ?? [];
   const safetyOf = Object.fromEntries((safetyList.data ?? []).map((c) => [c.student_id, c.safety]));
-  const props = { students, markOf, noteOf, save, savingKeys: saving };
+  const props = { students, markOf, earlierOf, noteOf, save, savingKeys: saving };
 
   return (
     <div className="page">
@@ -326,19 +333,22 @@ function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify }) {
           Students appear here as soon as they're signed up.
         </EmptyState>
       ) : view === "day" ? (
-        <DayView {...props} key={day} day={day} safetyOf={safetyOf} saveNote={saveNote} />
+        <DayView {...props} key={day} day={day} safetyOf={safetyOf} saveNote={saveNote} lookFor={lookFor} />
       ) : (
-        <SheetView {...props} days={[...new Set([...sheet.data.records.map((r) => r.day), day])].sort()} />
+        <SheetView {...props} days={[...new Set([...[...sheet.data.records, ...sheet.data.earlier].map((r) => r.day), day])].sort()} />
       )}
     </div>
   );
 }
 
-function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, safetyOf }) {
+function DayView({ students, markOf, earlierOf, noteOf, save, saveNote, savingKeys, day, safetyOf, lookFor }) {
+  const [clearing, setClearing] = useState(false);
+  const scrollTo = useCallback((row) => row?.scrollIntoView({ block: "center" }), []);
+  const marked = students.filter((s) => markOf(s.student_id, day));
   const [reasonForAll, setReasonForAll] = useState(null); // text while marking the rest as Other
   const [justOther, setJustOther] = useState(null); // the child whose reason field gets the cursor
   const [noteFor, setNoteFor] = useState(null); // the child whose medical note is open
-  const unmarked = students.filter((s) => !markOf(s.student_id, day));
+  const unmarked = students.filter((s) => !markOf(s.student_id, day) && !earlierOf(s.student_id, day));
   const markRest = (status, note = null) => save(day, unmarked.map((s) => ({ student_id: s.student_id, status, note })));
   const everyone = unmarked.length === students.length;
   return (
@@ -368,7 +378,25 @@ function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, sa
             </select>
           </div>
         )}
+        {marked.length > 0 && !clearing && (
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setClearing(true)}>
+            <Eraser size={16} aria-hidden="true" />
+            Clear all marks
+          </button>
+        )}
       </div>
+      {clearing && marked.length > 0 && (
+        <ConfirmStrip
+          title={`Clear ${marked.length === 1 ? "the mark" : `all ${marked.length} marks`} for this day?`}
+          body="Parents stop seeing them too, and any reasons are removed. Absence emails that were already sent can't be taken back."
+          confirmLabel="Clear all"
+          onCancel={() => setClearing(false)}
+          onConfirm={() => {
+            save(day, marked.map((s) => ({ student_id: s.student_id, status: null })));
+            setClearing(false);
+          }}
+        />
+      )}
       {reasonForAll !== null && unmarked.length > 0 && (
         <form
           className="reason-all"
@@ -397,8 +425,9 @@ function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, sa
           const mark = markOf(s.student_id, day);
           const safety = safetyOf[s.student_id];
           const noteOpen = noteFor === s.student_id;
+          const before = earlierOf(s.student_id, day);
           return (
-            <li key={s.student_id} className="attendance-row">
+            <li key={s.student_id} ref={s.student_id === lookFor ? scrollTo : undefined} className={cx("attendance-row", s.student_id === lookFor && "is-found")}>
               <span className="attendance-row__name">
                 {fullName(s)} {s.enrollment_status === "pending" && <StatusPill status="pending" short />}
                 {safety?.allergies && (
@@ -413,6 +442,7 @@ function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, sa
                     <TriangleAlert size={18} aria-hidden="true" />
                   </button>
                 )}
+                {before && <span className="attendance-row__before">{`${ATTENDANCE[before.status].label} in ${before.class_name}, before changing class`}</span>}
               </span>
               <span className="attendance-marks" role="group" aria-label={`Attendance for ${fullName(s)}`}>
                 {STATUSES.map((status) => (
@@ -481,10 +511,11 @@ function ReasonField({ name, saved, focus, onSave }) {
   );
 }
 
-function SheetView({ students, markOf, noteOf, save, savingKeys, days }) {
+function SheetView({ students, markOf, earlierOf, noteOf, save, savingKeys, days }) {
   return (
     <>
       <p className="attendance-hint">To add a date, choose it above. It joins the sheet when you mark the first student.</p>
+      {students.some((s) => days.some((d) => earlierOf(s.student_id, d))) && <p className="attendance-hint">* From the class the student was in before.</p>}
       <div className="attendance-sheet" tabIndex={0} role="region" aria-label="Attendance sheet">
         <table>
           <thead>
@@ -508,17 +539,18 @@ function SheetView({ students, markOf, noteOf, save, savingKeys, days }) {
                 <th scope="row">{fullName(s)}</th>
                 {days.map((d) => {
                   const mark = markOf(s.student_id, d);
+                  const before = earlierOf(s.student_id, d);
                   return (
                     <td key={d}>
                       <select
-                        className={cx("attendance-cell", mark && `is-${mark}`)}
+                        className={cx("attendance-cell", (mark || before) && `is-${mark ?? before.status}`)}
                         aria-label={[fullName(s), formatDay(d), noteOf(s.student_id, d)].filter(Boolean).join(", ")}
-                        title={noteOf(s.student_id, d) || undefined}
+                        title={before ? `From ${before.class_name}` : noteOf(s.student_id, d) || undefined}
                         value={mark ?? ""}
                         disabled={`${s.student_id}|${d}` in savingKeys}
                         onChange={(e) => save(d, [{ student_id: s.student_id, status: e.target.value || null }])}
                       >
-                        <option value="">–</option>
+                        <option value="">{before ? `${ATTENDANCE[before.status].label}*` : "–"}</option>
                         {STATUSES.map((status) => (
                           <option key={status} value={status}>
                             {ATTENDANCE[status].label}
@@ -530,7 +562,7 @@ function SheetView({ students, markOf, noteOf, save, savingKeys, days }) {
                 })}
                 {STATUSES.map((status) => (
                   <td key={status} className="attendance-sheet__total">
-                    {days.filter((d) => markOf(s.student_id, d) === status).length}
+                    {days.filter((d) => (markOf(s.student_id, d) ?? earlierOf(s.student_id, d)?.status) === status).length}
                   </td>
                 ))}
               </tr>

@@ -1,9 +1,11 @@
 // Announcements. Management and the Principal write to the school or to one class, teachers to the
 // families of their own classes. Each is emailed once; correcting one changes only what's shown here.
 import { useState } from "react";
-import { Megaphone, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { MailCheck, Megaphone, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { announcementsApi } from "../api/endpoints";
 import { isAdmin, isTeacher, useAuth } from "../auth/context";
+import FormattedText from "../components/FormattedText";
+import RichTextField from "../components/RichTextField";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { formatDateTime, periodLabel } from "../lib/domain";
@@ -94,7 +96,9 @@ function Announcement({ announcement: a, showAudience, notify, reload }) {
       <p className="muted">
         {[a.sender, formatDateTime(a.created_at), a.updated_at && `corrected ${formatDateTime(a.updated_at)}`].filter(Boolean).join(" · ")}
       </p>
-      <p className="prewrap section-gap--sm">{a.body}</p>
+      <div className="section-gap--sm">
+        <FormattedText text={a.body} />
+      </div>
       {mode === "remove" && (
         <ConfirmStrip
           title={`Remove “${a.title}”?`}
@@ -134,14 +138,13 @@ function Fields({ title, setTitle, body, setBody }) {
       <Field label="Title">
         <input className="input" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
       </Field>
-      <Field label="Message">
-        <textarea className="input" rows={5} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
-      </Field>
+      <RichTextField title={title} value={body} onChange={setBody} maxLength={4000} />
     </>
   );
 }
 
 function NewAnnouncement({ notify, onPosted }) {
+  const { user } = useAuth();
   const choices = useResource(announcementsApi.audiences, { interval: 0 });
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -197,11 +200,15 @@ function NewAnnouncement({ notify, onPosted }) {
           onConfirm={post}
         />
       ) : (
-        <div>
+        <div className="inline-form">
           <button type="submit" className="btn btn--primary" disabled={!title.trim() || !body.trim() || target.count === 0}>
             <Send size={16} aria-hidden="true" />
             Send…
           </button>
+          <ActionButton className="btn btn--ghost" busy={busy === "test"} disabled={!title.trim() || !body.trim()} onClick={() => run("test", () => announcementsApi.test({ title: title.trim(), body: body.trim() }), { success: `Sent to ${user.email} only.` })}>
+            <MailCheck size={16} aria-hidden="true" />
+            Email me a test
+          </ActionButton>
         </div>
       )}
     </form>

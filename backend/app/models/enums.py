@@ -73,8 +73,26 @@ class PaymentMethod(StrEnum):
 
 
 class StarReason(StrEnum):
+    """The school's six values, which spell GROWTH, and what stars were given for before them."""
+
+    GRACE = "grace"
+    RESPECT = "respect"
+    RESPONSIBILITY = "responsibility"
+    EXCELLENCE = "excellence"
+    PATIENCE = "patience"
+    BROTHERHOOD = "brotherhood"
     BEHAVIOR = "behavior"
     CLASSWORK = "classwork"
+
+
+GROWTH = {
+    StarReason.GRACE: "Give Grace",
+    StarReason.RESPECT: "Respect Others",
+    StarReason.RESPONSIBILITY: "Own Your Responsibilities",
+    StarReason.EXCELLENCE: "Work Toward Excellence",
+    StarReason.PATIENCE: "Take Time to Grow",
+    StarReason.BROTHERHOOD: "Help One Another",
+}
 
 
 class Audience(StrEnum):

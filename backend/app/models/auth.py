@@ -20,6 +20,18 @@ class UserSession(Base):
     user_agent: Mapped[str | None] = mapped_column(String(255))
 
 
+class EmailChange(Base):
+    """A new email the Principal entered for someone. It takes effect once the link sent to it is used, so a
+    typing mistake can't lock anyone out or give their account to somebody else."""
+
+    __tablename__ = "email_changes"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    new_email: Mapped[str] = mapped_column(String(254))
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), unique=True)
+    expires_at: Mapped[datetime]
+
+
 class EmailCode(Base):
     """One-time email code for sign-up or password reset.
 

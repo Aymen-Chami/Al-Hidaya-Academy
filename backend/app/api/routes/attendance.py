@@ -11,7 +11,13 @@ from app.api.deps import CanTeachUser, CurrentUser, SessionDep, actor
 from app.core.errors import DomainError, not_found
 from app.models import User
 from app.models.enums import ADMIN_ROLES
-from app.schemas.attendance import AttendanceClassOut, AttendanceSaveIn, AttendanceSheetOut, ChildAttendanceOut
+from app.schemas.attendance import (
+    AttendanceClassOut,
+    AttendanceSaveIn,
+    AttendanceSheetOut,
+    ChildAttendanceOut,
+    FoundStudentOut,
+)
 from app.services.attendance_pdf import render_attendance_pdf
 from app.services.engine.attendance import save_marks
 from app.services.engine.tx import engine_tx
@@ -32,6 +38,13 @@ async def list_attendance_classes(
     """The classes this person can take attendance for, with how many students are marked on `day`."""
     rows = await attendance.attendance_classes(session, teacher_id=_scope(user), day=day)
     return [AttendanceClassOut.model_validate(r) for r in rows]
+
+
+@router.get("/attendance/students")
+async def list_attendance_students(user: CanTeachUser, session: SessionDep) -> list[FoundStudentOut]:
+    """The students in those classes, to find one by name."""
+    rows = await attendance.attendance_students(session, teacher_id=_scope(user))
+    return [FoundStudentOut.model_validate(r) for r in rows]
 
 
 @router.get("/attendance/classes/{class_id}")
