@@ -1,11 +1,11 @@
-// Staff: pick a class, then a student, and give stars, set levels, comment or exchange points.
+// Staff: pick a class and give stars there, then a student to set levels, comment or exchange points.
 // Teachers get the classes they teach; Management and the Principal get every class.
 import { useCallback, useState } from "react";
-import { CalendarX, ChevronLeft, ChevronRight, Download, Gift, Plus, Star, TrendingUp, Users, X } from "lucide-react";
+import { CalendarX, ChevronLeft, ChevronRight, Download, Gift, Plus, TrendingUp, Users, X } from "lucide-react";
 import { attendanceApi, progressApi } from "../api/endpoints";
 import StudentMatches from "../components/StudentMatches";
 import StudentReport, { LevelMeter } from "../components/StudentReport";
-import { StarBoard, ValuePicker } from "../components/Values";
+import { StarBoard } from "../components/Values";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, SearchField } from "../components/ui";
 import { useAction, useResource } from "../lib/hooks";
 import { LEVELS, fullName, matchStudents, periodLabel, plural, schoolQuarters, schoolYear, toDay } from "../lib/domain";
@@ -203,8 +203,6 @@ function Skills({ classId, skills, notify, reload }) {
 function StudentPanel({ classId, skills, student: s, notify, reload, onBack }) {
   const { run, busy } = useAction(notify);
   const [version, setVersion] = useState(0);
-  const [stars, setStars] = useState(0);
-  const [reason, setReason] = useState(null);
   const [comment, setComment] = useState("");
   const [prize, setPrize] = useState("");
   const [points, setPoints] = useState("1");
@@ -225,27 +223,6 @@ function StudentPanel({ classId, skills, student: s, notify, reload, onBack }) {
       </button>
       <h2 className="section-heading__title section-gap--sm">{fullName(s)}</h2>
       <div className="tool-grid">
-        <form
-          className="panel tool"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act("stars", () => progressApi.giveStars(classId, s.student_id, stars, reason), `${s.first_name} got ${plural(stars, "star")}.`, () => setStars(0));
-          }}
-        >
-          <h3 className="tool__title">Give stars</h3>
-          <div className="star-input" role="radiogroup" aria-label="Number of stars">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={plural(n, "star")} className={n <= stars ? "is-on" : undefined} onClick={() => setStars(n)}>
-                <Star size={28} fill={n <= stars ? "currentColor" : "none"} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-          <ValuePicker value={reason} onChange={setReason} />
-          <ActionButton type="submit" className="btn btn--primary" busy={busy === "stars"} disabled={!stars || !reason}>
-            Give stars
-          </ActionButton>
-        </form>
-
         <form
           className="panel tool"
           onSubmit={(e) => {

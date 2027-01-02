@@ -10,7 +10,7 @@ import { ActionButton } from "./ui";
 
 const WEEKS_SHOWN = 12;
 
-export function ValuePicker({ value, onChange }) {
+function ValuePicker({ value, onChange }) {
   return (
     <div className="value-picker" role="radiogroup" aria-label="Value">
       {VALUES.map((v) => (

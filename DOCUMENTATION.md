@@ -375,8 +375,8 @@ without a refresh.
 - Teachers list what a class works on, then set a level per student: Starting, Developing, On track,
   Mastered. Each change is kept, so the report shows where a child started.
 - Stars are given for one of the school's six values, which spell GROWTH (`models/enums.py`, `src/lib/values.js`). In a
-  class, the teacher picks a value and taps the students: every tap is 1 star, saved at once, with Undo. A student's own
-  page gives 1 to 5 at a time. Older stars, for behavior or class work, still count.
+  class, the teacher picks a value and taps the students: every tap is 1 star, saved at once, with Undo. Older
+  stars, for behavior or class work, still count.
 - The report card shows the stars per value, this week (from Sunday), this school year, and each week in a chart.
 - Every 5 stars in total make 1 point. Points are
   shared across a child's classes, and spent points are deducted.

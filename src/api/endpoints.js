@@ -136,7 +136,6 @@ export const progressApi = {
   removeSkill: (skillId) => del(`/progress/skills/${skillId}`),
   setLevel: (skillId, student_id, level, note) => post(`/progress/skills/${skillId}/levels`, { student_id, level, note: note || null }),
   comment: (classId, studentId, body) => post(`/progress/classes/${classId}/students/${studentId}/comments`, { body }),
-  giveStars: (classId, studentId, stars, reason) => post(`/progress/classes/${classId}/students/${studentId}/stars`, { stars, reason }),
   // The same stars to several students. Returns an id per student, to take them back.
   giveClassStars: (classId, studentIds, stars, reason) => post(`/progress/classes/${classId}/stars`, { student_ids: studentIds, stars, reason }),
   redeem: (classId, studentId, points, prize) => post(`/progress/classes/${classId}/students/${studentId}/redemptions`, { points, prize }),

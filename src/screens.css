@@ -1578,26 +1578,6 @@ form.form-row {
   color: var(--color-gold);
 }
 
-.star-input {
-  display: flex;
-}
-
-.star-input button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--color-ink-subtle);
-}
-
-.star-input .is-on {
-  color: var(--color-gold);
-}
-
 .tool-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
@@ -4082,11 +4062,6 @@ button.glance__card:hover,
   gap: var(--space-2);
   width: 100%;
   margin: var(--space-3) 0;
-}
-
-.tool .value-picker {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
 }
 
 .value-picker__item {
