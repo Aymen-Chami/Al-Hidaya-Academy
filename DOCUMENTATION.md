@@ -239,6 +239,8 @@ without a refresh.
   `backend/app/assets/guide.json`; change it there when a button's name changes. The Principal can read every role's.
 - The chat answers "how do I…" questions from the same text (`services/guide.py`), with a button to the page. An answer the
   Principal approved wins when it fits about as well. When nothing fits, it suggests topics and offers the Principal.
+- In Answers > What people asked, the Principal sees who asked. The chat says so; questions from before that have no name
+  (`assistant_questions.named`).
 - Home shows a "New here?" card until it's dismissed on that device.
 
 ### The week at home

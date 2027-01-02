@@ -168,7 +168,13 @@ async def ask(session: AsyncSession, user_id: int, role: Role, question: str) ->
         answered, text = False, DONT_KNOW_PRINCIPAL if role == Role.PRINCIPAL else DONT_KNOW
     await session.execute(
         insert(assistant_questions_t).values(
-            user_id=user_id, question=question, answer=text, answered=answered, used_ai=used_ai, created_at=now
+            user_id=user_id,
+            question=question,
+            answer=text,
+            answered=answered,
+            used_ai=used_ai,
+            named=True,
+            created_at=now,
         )
     )
     await session.commit()

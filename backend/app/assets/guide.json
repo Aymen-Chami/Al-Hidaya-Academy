@@ -906,12 +906,12 @@
    ],
    "section": "Communication",
    "title": "Add answers for the chat",
-   "words": "answer answers chat question assistant faq bot",
+   "words": "answer answers chat question questions asked who assistant faq bot",
    "page": "answers",
    "steps": [
     "Open Answers, and press Add an answer.",
     "Write the question as parents would ask it, and your answer.",
-    "What people asked shows the questions that had no answer yet."
+    "What people asked shows each question, who asked it, and what the chat answered."
    ],
    "tip": null
   },

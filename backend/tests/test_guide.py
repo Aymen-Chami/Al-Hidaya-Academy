@@ -1,7 +1,10 @@
 """The guide: who sees what, and that everyday questions find the right topic."""
 
 import pytest
+from sqlalchemy import update
 
+from app.db.session import get_db
+from app.models import assistant_questions_t
 from app.models.enums import Role
 from app.services import guide
 from tests import factories as f
@@ -86,3 +89,18 @@ async def test_the_guide_page_and_the_chat(app):
         got = (await c.post(f"{V1}/assistant/ask", json=ask)).json()
         assert got["answer"] == "Ask me first." and got["topic"] is None  # the school's own words win
         assert got["more"][0]["id"] == "record-payment"
+
+
+async def test_the_principal_sees_who_asked_from_now_on(app):
+    parent = await f.create_user(F)
+    async with await f.login(app, parent) as c:
+        for question in ("Is there parking?", "Can we bring a horse?"):
+            await c.post(f"{V1}/assistant/ask", json={"question": question})
+    async with get_db().sessionmaker() as session, session.begin():  # as if asked before people were told
+        q = assistant_questions_t
+        await session.execute(update(q).where(q.c.question == "Is there parking?").values(named=False))
+    async with await f.login(app, await f.create_user(P)) as c:
+        new, old = (await c.get(f"{V1}/assistant/answers")).json()["asked"]
+    assert new["by"] == {"name": f"{parent.first_name} {parent.last_name}", "role": "family"} and old["by"] is None
+    async with await f.login(app, await f.create_user(M)) as c:
+        assert (await c.get(f"{V1}/assistant/answers")).status_code == 403

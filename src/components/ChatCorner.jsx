@@ -37,7 +37,7 @@ export default function ChatCorner({ user, notify, navigate }) {
             </button>
           </header>
           <div className="chat__body" ref={bodyRef}>
-            <p className="muted">Ask about the school, or how to do something in the portal. Please don't include private details about a child.</p>
+            <p className="muted">Ask about the school, or how to do something in the portal. The Principal can see questions and who asked. Please don't include private details about a child.</p>
             <AskBox log={log} setLog={setLog} notify={notify} navigate={go} />
           </div>
           <footer className="chat__foot">

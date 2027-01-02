@@ -165,8 +165,14 @@ class AskOut(Schema):
     more: list[GuideTopicOut]  # others that may help
 
 
+class AskerOut(Schema):
+    name: str
+    role: Role
+
+
 class AskedOut(Schema):
     id: int
+    by: AskerOut | None  # None for questions from before people were told
     question: str
     answer: str
     answered: bool
