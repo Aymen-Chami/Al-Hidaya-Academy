@@ -37,12 +37,20 @@ class AttendanceMarkOut(Schema):
     note: str | None
 
 
+class EarlierMarkOut(Schema):
+    student_id: int
+    day: date
+    status: AttendanceStatus
+    class_name: str
+
+
 class AttendanceSheetOut(Schema):
     id: int
     name: str
     period: Period
     students: list[AttendanceStudentOut]
     records: list[AttendanceMarkOut]
+    earlier: list[EarlierMarkOut]  # from the class a student was in before this one
 
 
 class AttendanceMarkIn(Schema):

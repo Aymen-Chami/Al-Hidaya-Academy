@@ -4581,3 +4581,20 @@ button.glance__card:hover,
     max-width: none;
   }
 }
+
+.attendance-row__before {
+  display: block;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.move-student {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}

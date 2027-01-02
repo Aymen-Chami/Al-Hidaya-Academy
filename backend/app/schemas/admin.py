@@ -81,6 +81,10 @@ class ClassUpdateIn(Schema):
     published: bool | None = None
 
 
+class MoveStudentIn(Schema):
+    class_id: int
+
+
 class MoveIn(Schema):
     direction: Literal["up", "down"]
 

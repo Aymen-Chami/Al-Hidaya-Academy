@@ -56,6 +56,7 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("DELETE", "/admin/classes/{class_id}/teacher"): ADMIN,
     ("POST", "/admin/classes/{class_id}/enrollments"): ADMIN,
     ("DELETE", "/admin/enrollments/{enrollment_id}"): ADMIN,
+    ("POST", "/admin/enrollments/{enrollment_id}/move"): PRINCIPAL,
     ("DELETE", "/admin/waitlist/{entry_id}"): ADMIN,
     ("GET", "/admin/students"): ADMIN,
     ("POST", "/admin/students"): ADMIN,

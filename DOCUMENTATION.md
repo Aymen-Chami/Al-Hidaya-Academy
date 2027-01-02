@@ -400,6 +400,10 @@ without a refresh.
 
 - **Classes** — create, edit, publish/unpublish, reorder, delete. Assign or remove a teacher.
 - Add a child to a class directly (it lands as **Pending**), or remove one.
+- **Move a student to another class** (the Principal) does both in one step: the child stays approved, and the family
+  gets one email. Records stay with the class where they were made. The new class's attendance page shows the earlier
+  marks (`earlier`), and the new teacher sees the earlier class in the student's report. This also holds after removing
+  a child from one class and adding them to another.
 - Read-only view of the approval queue and of every roster, with family contact details so
   payments can be cross-checked.
 

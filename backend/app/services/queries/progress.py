@@ -190,12 +190,19 @@ async def student_report(
     session: AsyncSession, student: dict, start: date, end: date, *, only_teacher_id: int | None = None
 ) -> dict:
     """Attendance, stars, prizes, levels and comments between two dates (inclusive), plus the points
-    balance as of now. `only_teacher_id` limits it to one teacher's classes (points stay overall)."""
+    balance as of now. `only_teacher_id` limits it to one teacher's classes
+    and those the child has left (points stay overall)."""
     zone = clock.school_now().tzinfo
     since = datetime.combine(start, time.min, zone)
     until = datetime.combine(end + timedelta(days=1), time.min, zone)
     sid = student["id"]
-    mine = [] if only_teacher_id is None else [classes_t.c.teacher_id == only_teacher_id]
+    mine = []
+    if only_teacher_id is not None:
+        # And the classes the child has left, so a new teacher sees how far they had come.
+        in_now = select(enrollments_t.c.class_id).where(
+            enrollments_t.c.student_id == sid, enrollments_t.c.status.in_(ACTIVE_STATUSES)
+        )
+        mine = [or_(classes_t.c.teacher_id == only_teacher_id, classes_t.c.id.not_in(in_now))]
 
     def entries(table, *columns):
         return (

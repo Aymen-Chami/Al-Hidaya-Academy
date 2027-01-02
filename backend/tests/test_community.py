@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 
 from app.db.session import get_db
 from app.models import attendance_t, enrollment_changes_t, users_t
-from app.models.enums import Role
+from app.models.enums import Period, Role
 from app.services.calendar_ics import render_ics
 from app.services.engine import enrollments, people
 from app.services.engine.enrollment_log import record_changes
@@ -838,6 +838,39 @@ async def test_staff_see_who_ticked_the_homework_and_get_every_newsletter(app, a
     assert (row["id"], row["weeks"], row["done"], row["total"], len(row["none"])) == (cls, 1, 1, 2, 1)
 
 
+async def test_a_student_who_changes_class_keeps_everything(app, at):
+    principal, fam, (kid,), ((old, before), *_) = await school()
+    new_teacher = await f.create_user(Role.TEACHER)
+    new = await f.create_class(teacher=new_teacher, period=Period.ONE)
+    at(2026, 10, 4)
+    await mark(app, before, old, SUNDAYS[0], **{f"s{kid}": "tardy"})
+    async with await f.login(app, before) as c:
+        await c.post(f"{V1}/progress/classes/{old}/stars", json={"student_ids": [kid], "stars": 2, "reason": "grace"})
+        await c.post(f"{V1}/progress/classes/{old}/students/{kid}/comments", json={"body": "Reads well"})
+    at(2026, 10, 7)
+    async with await f.login(app, principal) as c:
+        rows = (await c.get(f"{V1}/admin/classes")).json()
+        enrollment = next(r["enrollment_id"] for x in rows if x["id"] == old for r in x["roster"])
+        move = f"{V1}/admin/enrollments/{enrollment}/move"
+        assert (await c.post(move, json={"class_id": old})).status_code == 409
+        assert (await c.post(move, json={"class_id": new})).status_code == 204
+        rows = {x["id"]: x["roster"] for x in (await c.get(f"{V1}/admin/classes")).json()}
+        assert rows[old] == [] and [r["status"] for r in rows[new]] == ["approved"]
+    assert await f.outbox("enrollment_removed") == [] and len(await f.outbox("class_changed")) == 1
+    async with await f.login(app, new_teacher) as c:
+        sheet = (await c.get(f"{V1}/attendance/classes/{new}")).json()
+        assert sheet["records"] == []
+        assert [(m["student_id"], m["day"], m["status"]) for m in sheet["earlier"]] == [(kid, SUNDAYS[0], "tardy")]
+        report = (await c.get(f"{V1}/students/{kid}/report")).json()
+        assert report["attendance"]["tardy"] == 1 and report["growth"]["year"] == 2
+        assert [x["body"] for x in report["comments"]] == ["Reads well"]
+    await mark(app, new_teacher, new, SUNDAYS[0], **{f"s{kid}": "on_time"})  # a mark here wins
+    async with await f.login(app, new_teacher) as c:
+        assert (await c.get(f"{V1}/attendance/classes/{new}")).json()["earlier"] == []
+    async with await f.login(app, fam) as c:
+        assert len((await c.get(f"{V1}/me/attendance")).json()[0]["records"]) == 2
+
+
 async def test_a_streak_survives_breaks_but_not_a_missed_school_week(app, at):
     _, fam, (kid,), ((cls, teacher),) = await school()
 
@@ -859,3 +892,19 @@ async def test_a_streak_survives_breaks_but_not_a_missed_school_week(app, at):
     assert await weeks() == 3  # this week still has time
     at(2026, 11, 8)
     assert await weeks() == 0
+
+
+async def test_attendance_also_follows_a_student_removed_and_added_by_hand(app, at):
+    principal, _, (kid,), ((old, before), *_) = await school()
+    new = await f.create_class(period=Period.TWO)  # another period counts too, once the old one is empty
+    at(2026, 10, 4)
+    await mark(app, before, old, SUNDAYS[0], **{f"s{kid}": "absent"})
+    async with await f.login(app, principal) as c:
+        rows = (await c.get(f"{V1}/admin/classes")).json()
+        enrollment = next(r["enrollment_id"] for x in rows if x["id"] == old for r in x["roster"])
+        assert (await c.delete(f"{V1}/admin/enrollments/{enrollment}")).status_code == 204
+        assert (await c.post(f"{V1}/admin/classes/{new}/enrollments", json={"student_id": kid})).status_code == 201
+        sheet = (await c.get(f"{V1}/attendance/classes/{new}")).json()
+        assert [(m["day"], m["status"]) for m in sheet["earlier"]] == [(SUNDAYS[0], "absent")]
+        assert (await c.post(f"{V1}/admin/classes/{old}/enrollments", json={"student_id": kid})).status_code == 201
+        assert (await c.get(f"{V1}/attendance/classes/{new}")).json()["earlier"] == []  # back in the old class

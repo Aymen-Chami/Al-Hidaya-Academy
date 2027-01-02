@@ -113,6 +113,16 @@ def _enrollment_removed(p: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _class_changed(p: dict[str, Any]) -> tuple[str, str]:
+    with_teacher = f" with {p['teacher']}" if p["teacher"] else ""
+    return (
+        f"New class for {p['student_name']}: {p['class_name']}",
+        f"{p['student_name']} is now in {p['class_name']} ({p['period_label']}){with_teacher}, "
+        f"instead of {p['old_class']}.\n\n"
+        "Attendance, stars, levels and comments so far are all kept. You don't need to do anything." + SIGNATURE,
+    )
+
+
 def _class_cancelled(p: dict[str, Any]) -> tuple[str, str]:
     what = "waitlist entry" if p.get("waitlisted") else "enrollment"
     return (
@@ -318,6 +328,7 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "waitlist_promoted": _waitlist_promoted,
     "enrollment_removed": _enrollment_removed,
     "class_cancelled": _class_cancelled,
+    "class_changed": _class_changed,
     "payment_reminder": _payment_reminder,
     "login_code": _login_code,
     "absence_alert": _absence_alert,

@@ -265,6 +265,10 @@ function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify, lookF
   const notes = Object.fromEntries((sheet.data?.records ?? []).map((r) => [`${r.student_id}|${r.day}`, r.note]));
   const noteOf = (studentId, d) => notes[`${studentId}|${d}`] ?? "";
 
+  // From the class a student was in before this one: shown, but not changed here.
+  const earlier = Object.fromEntries((sheet.data?.earlier ?? []).map((m) => [`${m.student_id}|${m.day}`, m]));
+  const earlierOf = (studentId, d) => (markOf(studentId, d) ? null : earlier[`${studentId}|${d}`]);
+
   // Why a student is marked Other. Resolves to true once it's saved.
   const saveNote = (studentId, d, note) =>
     run(`note:${studentId}|${d}`, async () => {
@@ -288,7 +292,7 @@ function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify, lookF
 
   const students = sheet.data?.students ?? [];
   const safetyOf = Object.fromEntries((safetyList.data ?? []).map((c) => [c.student_id, c.safety]));
-  const props = { students, markOf, noteOf, save, savingKeys: saving };
+  const props = { students, markOf, earlierOf, noteOf, save, savingKeys: saving };
 
   return (
     <div className="page">
@@ -331,20 +335,20 @@ function ClassAttendance({ cls, day, dateField, offNotice, onBack, notify, lookF
       ) : view === "day" ? (
         <DayView {...props} key={day} day={day} safetyOf={safetyOf} saveNote={saveNote} lookFor={lookFor} />
       ) : (
-        <SheetView {...props} days={[...new Set([...sheet.data.records.map((r) => r.day), day])].sort()} />
+        <SheetView {...props} days={[...new Set([...[...sheet.data.records, ...sheet.data.earlier].map((r) => r.day), day])].sort()} />
       )}
     </div>
   );
 }
 
-function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, safetyOf, lookFor }) {
+function DayView({ students, markOf, earlierOf, noteOf, save, saveNote, savingKeys, day, safetyOf, lookFor }) {
   const [clearing, setClearing] = useState(false);
   const scrollTo = useCallback((row) => row?.scrollIntoView({ block: "center" }), []);
   const marked = students.filter((s) => markOf(s.student_id, day));
   const [reasonForAll, setReasonForAll] = useState(null); // text while marking the rest as Other
   const [justOther, setJustOther] = useState(null); // the child whose reason field gets the cursor
   const [noteFor, setNoteFor] = useState(null); // the child whose medical note is open
-  const unmarked = students.filter((s) => !markOf(s.student_id, day));
+  const unmarked = students.filter((s) => !markOf(s.student_id, day) && !earlierOf(s.student_id, day));
   const markRest = (status, note = null) => save(day, unmarked.map((s) => ({ student_id: s.student_id, status, note })));
   const everyone = unmarked.length === students.length;
   return (
@@ -421,6 +425,7 @@ function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, sa
           const mark = markOf(s.student_id, day);
           const safety = safetyOf[s.student_id];
           const noteOpen = noteFor === s.student_id;
+          const before = earlierOf(s.student_id, day);
           return (
             <li key={s.student_id} ref={s.student_id === lookFor ? scrollTo : undefined} className={cx("attendance-row", s.student_id === lookFor && "is-found")}>
               <span className="attendance-row__name">
@@ -437,6 +442,7 @@ function DayView({ students, markOf, noteOf, save, saveNote, savingKeys, day, sa
                     <TriangleAlert size={18} aria-hidden="true" />
                   </button>
                 )}
+                {before && <span className="attendance-row__before">{`${ATTENDANCE[before.status].label} in ${before.class_name}, before changing class`}</span>}
               </span>
               <span className="attendance-marks" role="group" aria-label={`Attendance for ${fullName(s)}`}>
                 {STATUSES.map((status) => (
@@ -505,10 +511,11 @@ function ReasonField({ name, saved, focus, onSave }) {
   );
 }
 
-function SheetView({ students, markOf, noteOf, save, savingKeys, days }) {
+function SheetView({ students, markOf, earlierOf, noteOf, save, savingKeys, days }) {
   return (
     <>
       <p className="attendance-hint">To add a date, choose it above. It joins the sheet when you mark the first student.</p>
+      {students.some((s) => days.some((d) => earlierOf(s.student_id, d))) && <p className="attendance-hint">* From the class the student was in before.</p>}
       <div className="attendance-sheet" tabIndex={0} role="region" aria-label="Attendance sheet">
         <table>
           <thead>
@@ -532,17 +539,18 @@ function SheetView({ students, markOf, noteOf, save, savingKeys, days }) {
                 <th scope="row">{fullName(s)}</th>
                 {days.map((d) => {
                   const mark = markOf(s.student_id, d);
+                  const before = earlierOf(s.student_id, d);
                   return (
                     <td key={d}>
                       <select
-                        className={cx("attendance-cell", mark && `is-${mark}`)}
+                        className={cx("attendance-cell", (mark || before) && `is-${mark ?? before.status}`)}
                         aria-label={[fullName(s), formatDay(d), noteOf(s.student_id, d)].filter(Boolean).join(", ")}
-                        title={noteOf(s.student_id, d) || undefined}
+                        title={before ? `From ${before.class_name}` : noteOf(s.student_id, d) || undefined}
                         value={mark ?? ""}
                         disabled={`${s.student_id}|${d}` in savingKeys}
                         onChange={(e) => save(d, [{ student_id: s.student_id, status: e.target.value || null }])}
                       >
-                        <option value="">–</option>
+                        <option value="">{before ? `${ATTENDANCE[before.status].label}*` : "–"}</option>
                         {STATUSES.map((status) => (
                           <option key={status} value={status}>
                             {ATTENDANCE[status].label}
@@ -554,7 +562,7 @@ function SheetView({ students, markOf, noteOf, save, savingKeys, days }) {
                 })}
                 {STATUSES.map((status) => (
                   <td key={status} className="attendance-sheet__total">
-                    {days.filter((d) => markOf(s.student_id, d) === status).length}
+                    {days.filter((d) => (markOf(s.student_id, d) ?? earlierOf(s.student_id, d)?.status) === status).length}
                   </td>
                 ))}
               </tr>

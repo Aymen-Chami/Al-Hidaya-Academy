@@ -108,6 +108,8 @@ def test_every_template_renders():
         "hours": True,
         "left": ["Seerah: take attendance"],
         "visited": True,
+        "old_class": "Arabic",
+        "teacher": "Aisha K.",
         "value": "Give Grace",
         "stars": [{"child": "Zaid", "stars": 1}],
     }

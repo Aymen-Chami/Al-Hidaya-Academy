@@ -82,6 +82,7 @@ export const adminApi = {
   unassignTeacher: (id) => del(`/admin/classes/${id}/teacher`),
   enroll: (classId, student_id) => post(`/admin/classes/${classId}/enrollments`, { student_id }),
   removeEnrollment: (enrollmentId) => del(`/admin/enrollments/${enrollmentId}`),
+  moveStudent: (enrollmentId, class_id) => post(`/admin/enrollments/${enrollmentId}/move`, { class_id }),
   removeWaitlist: (entryId) => del(`/admin/waitlist/${entryId}`),
 
   students: (q) => request("/admin/students", { query: { q } }),
