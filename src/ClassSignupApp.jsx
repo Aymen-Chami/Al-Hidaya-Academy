@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   BookOpen,
+  BookOpenCheck,
   CalendarCheck,
   CalendarDays,
   CalendarRange,
@@ -51,6 +52,7 @@ import EventsView from "./views/EventsView";
 import FamilyNewsletterView from "./views/FamilyNewsletterView";
 import FamilyProgressView from "./views/FamilyProgressView";
 import FrontPageView from "./views/FrontPageView";
+import GuideView from "./views/GuideView";
 import HomeView from "./views/HomeView";
 import ImportView from "./views/ImportView";
 import ManageView from "./views/ManageView";
@@ -101,6 +103,7 @@ const ROUTES = {
   "my-payments": { view: MyPaymentsView, auth: true },
   "my-newsletter": { view: FamilyNewsletterView, auth: true },
   ask: { view: AskView, auth: true },
+  guide: { view: GuideView, auth: true },
   "confirm-email": { view: ConfirmEmailView },
 };
 
@@ -308,6 +311,7 @@ function Header({ user, route, navigate, badges, onLogout }) {
                 </div>
               )
             )}
+            {link(page("guide", "Guide", BookOpenCheck))}
           </nav>
         </aside>
       )}
@@ -419,6 +423,7 @@ function AccountMenu({ user, badges, navigate, onLogout }) {
   };
   // Things staff open now and then, and their family pages: staff can have children here too.
   const links = [
+    page("guide", "How to use the portal", BookOpenCheck),
     ...(isAdmin(user) ? schoolPages(user, badges) : []),
     ...(user.role === "family"
       ? []

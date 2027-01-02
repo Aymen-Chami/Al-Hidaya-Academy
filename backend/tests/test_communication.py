@@ -172,7 +172,8 @@ async def add_answer(app, question, answer, **more):
 
 async def ask(app, question, user=None):
     async with await f.login(app, user or await f.create_user()) as c:
-        return (await c.post(f"{V1}/assistant/ask", json={"question": question})).json()
+        got = (await c.post(f"{V1}/assistant/ask", json={"question": question})).json()
+        return {k: v for k, v in got.items() if k not in ("topic", "more")}  # see test_guide.py
 
 
 async def test_assistant_without_ai_uses_only_published_answers(app):

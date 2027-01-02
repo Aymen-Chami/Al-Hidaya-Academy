@@ -8,7 +8,12 @@ import { ActionButton } from "./ui";
 import { cx } from "../lib/cx";
 import { useAction } from "../lib/hooks";
 
-const IDEAS = ["What are the school hours?", "Which classes still have seats?", "How do I register my child?", "How much is tuition?", "How can I pay?"];
+const IDEAS = {
+  family: ["How do I report an absence?", "What are the school hours?", "How do I register my child?", "How can I pay?", "Where is the report card?"],
+  teacher: ["How do I take attendance?", "How do I give stars?", "When is the newsletter due?", "Where do I record my hours?", "How do I answer a parent?"],
+  management: ["How do I add a class?", "How do I send an announcement?", "How do I add a holiday?", "How do I add a teacher?"],
+  principal: ["How do I move a student to another class?", "How do I record a payment?", "Who hasn't paid?", "How do I send an announcement?", "How do I see who uses the portal?"],
+};
 
 export default function AskBox({ log, setLog, notify, navigate }) {
   const { user } = useAuth();
@@ -36,6 +41,21 @@ export default function AskBox({ log, setLog, notify, navigate }) {
             <p className="bubble bubble--mine">{x.question}</p>
             <div className={cx("bubble", !x.answered && "bubble--quiet")}>
               <p className="prewrap">{x.answer}</p>
+              {x.topic && (
+                <button type="button" className="btn btn--primary btn--sm" onClick={() => navigate(x.topic.page)}>
+                  Open the page
+                </button>
+              )}
+              {x.more.length > 0 && (
+                <div className="bubble__more">
+                  <p className="muted">{x.answered ? "In the guide:" : "Maybe one of these helps:"}</p>
+                  {x.more.map((t) => (
+                    <button key={t.id} type="button" className="btn btn--link" onClick={() => navigate(`guide?topic=${t.id}`)}>
+                      {t.title}
+                    </button>
+                  ))}
+                </div>
+              )}
               {x.used_ai && x.answered && (
                 <p className="muted">
                   <Sparkles size={12} aria-hidden="true" /> Written by AI from the school's information. For anything important, check with the school.
@@ -56,7 +76,7 @@ export default function AskBox({ log, setLog, notify, navigate }) {
       </ol>
       {log.length === 0 && (
         <ul className="idea-list">
-          {IDEAS.map((idea) => (
+          {IDEAS[user.role].map((idea) => (
             <li key={idea}>
               <button type="button" className="btn btn--ghost btn--sm" disabled={busy === "ask"} onClick={() => ask(idea)}>
                 {idea}

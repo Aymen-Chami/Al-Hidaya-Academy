@@ -233,6 +233,14 @@ without a refresh.
 - In a conversation, the teacher can choose **No answer needed**, for a "Thank you!" for example. Nobody is then shown as
   waiting, and it isn't in the rating (`thread_messages.settled`).
 
+### The guide, and how-to questions in the chat
+
+- **How to use the portal** (`#/guide`, in the account menu and the sidebar) has short steps for each role. The text is in
+  `backend/app/assets/guide.json`; change it there when a button's name changes. The Principal can read every role's.
+- The chat answers "how do I…" questions from the same text (`services/guide.py`), with a button to the page. An answer the
+  Principal approved wins when it fits about as well. When nothing fits, it suggests topics and offers the Principal.
+- Home shows a "New here?" card until it's dismissed on that device.
+
 ### The week at home
 
 - Parents' Home starts with the value of the week, and what each child covered and earned since Sunday. It changes on

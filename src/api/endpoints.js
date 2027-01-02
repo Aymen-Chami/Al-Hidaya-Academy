@@ -218,6 +218,8 @@ export const insightsApi = {
 };
 
 // The week at home for parents, and the value of the week.
+export const guideApi = { get: () => request("/guide") };
+
 export const weekApi = {
   mine: () => request("/me/week"),
   homeStar: (studentId, value, given) => put(`/me/home-stars/${studentId}/${value}`, { given }),

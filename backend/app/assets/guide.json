@@ -1,0 +1,1069 @@
+{
+ "start": {
+  "family": [
+   [
+    "children",
+    "Add your children, and their allergies and emergency contacts."
+   ],
+   [
+    "signup-sheet",
+    "Sign each child up for classes."
+   ],
+   [
+    "home",
+    "Every Tuesday, see what they learned and tick the homework."
+   ],
+   [
+    "my-payments",
+    "See what you owe, and tell the school when you've paid."
+   ],
+   [
+    "messages",
+    "Write to a teacher or the Principal."
+   ]
+  ],
+  "teacher": [
+   [
+    "teacher",
+    "Check your classes and your roster."
+   ],
+   [
+    "attendance",
+    "On Sunday, take attendance."
+   ],
+   [
+    "progress",
+    "Give stars for our values, set levels and write comments."
+   ],
+   [
+    "newsletter",
+    "Write the newsletter by the end of Monday."
+   ],
+   [
+    "home",
+    "Look at your checklist, and answer parents within 2 days."
+   ]
+  ],
+  "management": [
+   [
+    "home",
+    "See what needs attention today."
+   ],
+   [
+    "manage",
+    "Manage classes, teachers and students."
+   ],
+   [
+    "attendance",
+    "Check that attendance is taken on Sunday."
+   ],
+   [
+    "messages",
+    "Answer families."
+   ],
+   [
+    "reports",
+    "See how the school is doing."
+   ]
+  ],
+  "principal": [
+   [
+    "home",
+    "See what needs attention, and follow up with families."
+   ],
+   [
+    "approvals",
+    "Approve new sign-ups."
+   ],
+   [
+    "payments",
+    "Record payments and see who hasn't paid."
+   ],
+   [
+    "newsletter",
+    "Choose the value of the week, and check the newsletters."
+   ],
+   [
+    "reports",
+    "See attendance, learning, teachers and portal use."
+   ]
+  ]
+ },
+ "topics": [
+  {
+   "id": "log-in",
+   "roles": [
+    "family",
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Your account",
+   "title": "Log in, or set a new password",
+   "words": "login sign forgot password forgotten reset code email account access",
+   "page": "home",
+   "steps": [
+    "Open the portal and press Log in. Use the email the school has for you.",
+    "Forgot your password? Press Forgot your password? under the form.",
+    "We email you a code. Type it in, then choose a new password."
+   ],
+   "tip": "The code can take a minute. Look in your spam folder too. Nobody from the school will ever ask for your password."
+  },
+  {
+   "id": "find-way",
+   "roles": [
+    "family",
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Your account",
+   "title": "Find your way around",
+   "words": "menu navigate navigation where start begin phone computer page help tutorial tour",
+   "page": "home",
+   "steps": [
+    "Home shows what's new and what's waiting for you.",
+    "On a phone, the menu is at the bottom of the screen, and more pages are at the top. On a computer, the menu is on the left.",
+    "Your name at the top right opens your account, more pages, and Log out.",
+    "The round button at the bottom right answers questions at any time."
+   ],
+   "tip": null
+  },
+  {
+   "id": "add-child",
+   "roles": [
+    "family"
+   ],
+   "section": "Children and classes",
+   "title": "Add your child",
+   "words": "new register registration kid son daughter enroll",
+   "page": "children",
+   "steps": [
+    "Open My children.",
+    "Under Add a child, type the first and last name, then press Add.",
+    "Open Safety under the child's name, and fill in allergies and an emergency contact."
+   ],
+   "tip": null
+  },
+  {
+   "id": "sign-up-class",
+   "roles": [
+    "family"
+   ],
+   "section": "Children and classes",
+   "title": "Sign your child up for a class",
+   "words": "register registration enroll enrollment join seat program period request",
+   "page": "signup-sheet",
+   "steps": [
+    "Open Sign-up sheet, and choose the child at the top.",
+    "Choose one class in each period, and press Sign up.",
+    "The class shows Pending until the Principal approves it. You get an email then."
+   ],
+   "tip": "If a class is full, press Join waitlist. You get the seat automatically when one is free."
+  },
+  {
+   "id": "safety",
+   "roles": [
+    "family"
+   ],
+   "section": "Children and classes",
+   "title": "Add allergies, emergency contacts and who may pick up",
+   "words": "medical allergy health safety pickup contact phone information",
+   "page": "children",
+   "steps": [
+    "Open My children, then Safety under your child's name.",
+    "Press Edit, and fill in allergies or medical needs, the emergency contacts, and who may pick up.",
+    "Press Save. Only your child's teachers and school staff see it."
+   ],
+   "tip": null
+  },
+  {
+   "id": "absence",
+   "roles": [
+    "family"
+   ],
+   "section": "Every week",
+   "title": "Report an absence",
+   "words": "absent sick son daughter tomorrow travel miss missing attendance come away ill late",
+   "page": "absences",
+   "steps": [
+    "Open My children, then Report an absence.",
+    "Choose who won't come, and which day.",
+    "Write a short reason, such as Sick or Travel, and press Report absence."
+   ],
+   "tip": "The teachers see it right away, and you won't get an absence email for that day."
+  },
+  {
+   "id": "week",
+   "roles": [
+    "family"
+   ],
+   "section": "Every week",
+   "title": "See what your child did this week",
+   "words": "lesson covered learn newsletter learned class news sunday weekly value",
+   "page": "home",
+   "steps": [
+    "Open Home. It changes every Tuesday at 9 am.",
+    "Value of the week has an idea to try at home.",
+    "This week with your child shows what each class covered, the new stars, and a question to ask.",
+    "All the earlier newsletters are in School news, then Newsletter."
+   ],
+   "tip": null
+  },
+  {
+   "id": "homework-parent",
+   "roles": [
+    "family"
+   ],
+   "section": "Every week",
+   "title": "Check the homework and tick it",
+   "words": "homework practice task done tick check assignment",
+   "page": "home",
+   "steps": [
+    "Open Home, and go down to Homework.",
+    "Tick the box when it's done. Your child's teacher and the Principal can see it."
+   ],
+   "tip": null
+  },
+  {
+   "id": "home-stars",
+   "roles": [
+    "family"
+   ],
+   "section": "Every week",
+   "title": "Give a home star",
+   "words": "star stars value home give streak reward",
+   "page": "home",
+   "steps": [
+    "Open Home, and find This week with your child.",
+    "Press I saw it at home: give a star. For a different value, press Another value.",
+    "Press it again to take it back."
+   ],
+   "tip": "Home stars are for encouragement. They don't make points. Giving one each week also keeps your family's streak going."
+  },
+  {
+   "id": "report-card-parent",
+   "roles": [
+    "family"
+   ],
+   "section": "Every week",
+   "title": "See your child's progress and report card",
+   "words": "progress report card grade level attendance stars points comment profile pdf print download",
+   "page": "my-progress",
+   "steps": [
+    "Open My children, then Child profile. With more than one child, choose the name at the top.",
+    "You see attendance, stars for each value, points, levels, and the teachers' comments.",
+    "Choose the dates, and press Download PDF to print the report card."
+   ],
+   "tip": null
+  },
+  {
+   "id": "points",
+   "roles": [
+    "family"
+   ],
+   "section": "Every week",
+   "title": "How stars and points work",
+   "words": "star stars point points prize reward value",
+   "page": "my-progress",
+   "steps": [
+    "Teachers give stars when a child shows one of our values in class.",
+    "Every 5 stars make 1 point.",
+    "Children exchange points for prizes in class. Child profile shows how many are left."
+   ],
+   "tip": null
+  },
+  {
+   "id": "pay",
+   "roles": [
+    "family"
+   ],
+   "section": "Payments",
+   "title": "See what you owe and how to pay",
+   "words": "pay payment tuition fee bill owe money due amount zelle check balance cost",
+   "page": "my-payments",
+   "steps": [
+    "Open Payments. The amount you owe is at the top, with How to pay under it.",
+    "Pay the school that way. The app doesn't take cards or move money."
+   ],
+   "tip": null
+  },
+  {
+   "id": "tell-paid",
+   "roles": [
+    "family"
+   ],
+   "section": "Payments",
+   "title": "Tell the school you paid",
+   "words": "paid sent payment notify reminder zelle check already recorded",
+   "page": "my-payments",
+   "steps": [
+    "Open Payments, and find the bill.",
+    "Press I sent a payment.",
+    "Fill in the amount, how you paid and the date, then press Tell the school."
+   ],
+   "tip": "The Principal confirms it when the money arrives. Until then it shows as reported."
+  },
+  {
+   "id": "receipt",
+   "roles": [
+    "family"
+   ],
+   "section": "Payments",
+   "title": "Get a receipt",
+   "words": "receipt tax proof invoice year pdf address expense",
+   "page": "my-payments",
+   "steps": [
+    "Open Payments.",
+    "A bill paid in full has a Receipt button. For a whole year, press the year under Receipts.",
+    "You can add your home address there, so it's printed on the receipt."
+   ],
+   "tip": null
+  },
+  {
+   "id": "message-teacher",
+   "roles": [
+    "family"
+   ],
+   "section": "Talking with the school",
+   "title": "Write to a teacher or the Principal",
+   "words": "message contact talk email question ask teacher principal reply write send",
+   "page": "messages",
+   "steps": [
+    "Open Messages, and press New message.",
+    "Choose the teacher, or the Principal, under To.",
+    "Write your message and press Send. The answer appears in the same place."
+   ],
+   "tip": null
+  },
+  {
+   "id": "feedback",
+   "roles": [
+    "family"
+   ],
+   "section": "Talking with the school",
+   "title": "Give the school feedback",
+   "words": "feedback complaint suggestion idea opinion problem",
+   "page": "messages",
+   "steps": [
+    "Open Messages, and press Give feedback.",
+    "Choose what it's about, write it, and press Send. It goes to the Principal with your name."
+   ],
+   "tip": null
+  },
+  {
+   "id": "thank",
+   "roles": [
+    "family"
+   ],
+   "section": "Talking with the school",
+   "title": "Thank a teacher",
+   "words": "thank thanks teacher jazakum appreciate",
+   "page": "home",
+   "steps": [
+    "Open Home, and find Thank a teacher.",
+    "Press Thank next to the name. The teacher sees it on their Home page."
+   ],
+   "tip": null
+  },
+  {
+   "id": "calendar-parent",
+   "roles": [
+    "family",
+    "teacher"
+   ],
+   "section": "Talking with the school",
+   "title": "See school days, holidays and events",
+   "words": "calendar holiday holidays next week closed off break exam event date school open day",
+   "page": "calendar",
+   "steps": [
+    "Open School news, then Calendar.",
+    "Press Add to my calendar to have the dates on your phone."
+   ],
+   "tip": null
+  },
+  {
+   "id": "events-parent",
+   "roles": [
+    "family"
+   ],
+   "section": "Talking with the school",
+   "title": "Sign up to help or bring something",
+   "words": "event potluck volunteer help bring food sign",
+   "page": "events",
+   "steps": [
+    "Open School news, then Event sign-up.",
+    "Press Sign up next to what you'd like to do or bring.",
+    "Changed your mind? Press Take my name off."
+   ],
+   "tip": null
+  },
+  {
+   "id": "sunday-teacher",
+   "roles": [
+    "teacher"
+   ],
+   "section": "Every Sunday",
+   "title": "What to do each Sunday",
+   "words": "checklist sunday task tasks todo remember after class duties job finish",
+   "page": "home",
+   "steps": [
+    "Take attendance when class starts.",
+    "Give stars when students show our values.",
+    "After class, open Home. After class checklist shows what's left, and ticks most of it by itself.",
+    "Write the newsletter by the end of Monday."
+   ],
+   "tip": "At 2 pm on Sunday you get one email if something is left."
+  },
+  {
+   "id": "attendance",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Every Sunday",
+   "title": "Take attendance",
+   "words": "attendance mark present absent tardy late on time other roll",
+   "page": "attendance",
+   "steps": [
+    "Open Attendance, and press your class.",
+    "Press Mark everyone on time, then change only those who were Tardy or Absent.",
+    "It saves right away. Press a mark again to clear it."
+   ],
+   "tip": "Take it on Sunday itself: parents of absent children are emailed."
+  },
+  {
+   "id": "attendance-fix",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Every Sunday",
+   "title": "Correct attendance from another Sunday",
+   "words": "attendance change fix wrong earlier past previous mistake date clear sheet",
+   "page": "attendance",
+   "steps": [
+    "Open Attendance, and press your class.",
+    "Use the arrow next to the date to go to the earlier Sunday, and change the mark.",
+    "Full sheet shows all the Sundays together. Clear all marks empties one day."
+   ],
+   "tip": null
+  },
+  {
+   "id": "stars",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Every Sunday",
+   "title": "Give stars for our values",
+   "words": "star stars value values growth give reward badge point whole class",
+   "page": "progress",
+   "steps": [
+    "Open Progress, and press your class.",
+    "Choose the value you saw, such as Help One Another.",
+    "Tap each student who showed it. Every tap is 1 star. Whole class gives one to everybody.",
+    "Wrong tap? Press Undo."
+   ],
+   "tip": null
+  },
+  {
+   "id": "progress-level",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Every Sunday",
+   "title": "Set a level or write a comment",
+   "words": "level progress comment skill skills grade report card reading memorization track",
+   "page": "progress",
+   "steps": [
+    "Open Progress, press your class, and press the student's name.",
+    "Under Levels, choose Starting, Developing, On track or Mastered.",
+    "Under Comment for the parents, write a few words and press Save comment."
+   ],
+   "tip": "First add what your class is learning under What this class works on. Parents see everything you add about their child."
+  },
+  {
+   "id": "prize",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Every Sunday",
+   "title": "Exchange points for a prize",
+   "words": "prize point points exchange redeem gift reward spend",
+   "page": "progress",
+   "steps": [
+    "Open Progress, press your class, and press the student's name.",
+    "Under Exchange points, type the prize and how many points it costs.",
+    "Press Exchange."
+   ],
+   "tip": null
+  },
+  {
+   "id": "newsletter-write",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Every Sunday",
+   "title": "Write the newsletter and homework",
+   "words": "newsletter homework write lesson covered due deadline week monday tuesday practice assignment",
+   "page": "newsletter",
+   "steps": [
+    "Open Newsletter, and press Write or Edit for your class.",
+    "Write what you covered, and the homework if there is some. Press Save.",
+    "It's due by the end of Monday. Parents get it on Tuesday at 9 am."
+   ],
+   "tip": null
+  },
+  {
+   "id": "homework-ticks",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Every Sunday",
+   "title": "See who did the homework",
+   "words": "homework done tick ticked practice who parents",
+   "page": "newsletter",
+   "steps": [
+    "Open Newsletter, and find your class.",
+    "From Tuesday, press Parents ticked it for … to see the names."
+   ],
+   "tip": "Some families practice and forget to tick it."
+  },
+  {
+   "id": "hours",
+   "roles": [
+    "teacher"
+   ],
+   "section": "You and your classes",
+   "title": "Record your hours",
+   "words": "hour hours time timesheet pay paid worked work salary",
+   "page": "my-hours",
+   "steps": [
+    "Open My hours.",
+    "Choose the day, type the hours, and save.",
+    "Only you and the Principal can see them."
+   ],
+   "tip": "Don't see My hours? The Principal turns it on for you."
+  },
+  {
+   "id": "claim-class",
+   "roles": [
+    "teacher"
+   ],
+   "section": "You and your classes",
+   "title": "Choose the class you teach",
+   "words": "claim class teach roster students list my give up",
+   "page": "teacher",
+   "steps": [
+    "Open My classes.",
+    "Press Claim next to an open class, one for each period. The Principal can also assign you a class.",
+    "Your roster shows who is in it."
+   ],
+   "tip": null
+  },
+  {
+   "id": "safety-teacher",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "You and your classes",
+   "title": "See allergies and emergency contacts",
+   "words": "allergy allergies medical emergency contact safety pickup pick health",
+   "page": "attendance",
+   "steps": [
+    "Open Attendance, and press your class.",
+    "Press Safety information at the top.",
+    "A small red sign next to a name also shows an allergy or medical note."
+   ],
+   "tip": null
+  },
+  {
+   "id": "rating-teacher",
+   "roles": [
+    "teacher"
+   ],
+   "section": "You and your classes",
+   "title": "Understand your rating",
+   "words": "rating score percent evaluation stars performance",
+   "page": "home",
+   "steps": [
+    "Open Home, and find My rating.",
+    "It's the average of six parts from the last 4 school days. Press How it's counted to read about each.",
+    "Only you and the Principal see it."
+   ],
+   "tip": null
+  },
+  {
+   "id": "reply-parent",
+   "roles": [
+    "teacher"
+   ],
+   "section": "Talking with parents",
+   "title": "Answer a parent's message",
+   "words": "message reply answer parent waiting write respond contact",
+   "page": "messages",
+   "steps": [
+    "Open Messages, and press the conversation.",
+    "Write your answer and press Send.",
+    "For a Thank you! that needs no answer, press No answer needed."
+   ],
+   "tip": "Try to answer within 2 days."
+  },
+  {
+   "id": "write-parent",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Talking with parents",
+   "title": "Write to the parents of a class",
+   "words": "message announcement announce parents families class email tell send write notify",
+   "page": "announcements",
+   "steps": [
+    "Open Announcements, and press New announcement.",
+    "Under Send to, choose your class.",
+    "Write it, and send. It's shown in the app and emailed to those families."
+   ],
+   "tip": null
+  },
+  {
+   "id": "add-class",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "Add or change a class",
+   "words": "class create new add edit teacher seats publish description capacity open",
+   "page": "manage",
+   "steps": [
+    "Open All classes, and press Add a class.",
+    "Fill in the name, period, seats and teacher, and save.",
+    "Press Publish so parents can see it. The pencil changes it later."
+   ],
+   "tip": null
+  },
+  {
+   "id": "approve",
+   "roles": [
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "Approve sign-ups",
+   "words": "approve approval new student request pending enrollment accept decline register registration",
+   "page": "approvals",
+   "steps": [
+    "Open Approvals.",
+    "Press Approve, or Decline with a short reason. Select all approves many at once.",
+    "The family gets an email."
+   ],
+   "tip": null
+  },
+  {
+   "id": "add-student",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "Add or remove a student in a class",
+   "words": "student add remove class roster enroll kid child delete",
+   "page": "manage",
+   "steps": [
+    "Open All classes, and find the class.",
+    "To add, type the name under the students and choose it. To remove, press the small sign next to the name."
+   ],
+   "tip": "To change class, don't remove and add: use Move a student to another class."
+  },
+  {
+   "id": "move-student",
+   "roles": [
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "Move a student to another class",
+   "words": "move transfer switch change class teacher student different",
+   "page": "manage",
+   "steps": [
+    "Open All classes, and find the student's class.",
+    "Press Move a student to another class.",
+    "Choose the student and the new class, and press Move."
+   ],
+   "tip": "Attendance, stars and progress are kept, and the family gets one email."
+  },
+  {
+   "id": "change-teacher",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "Give a class to another teacher",
+   "words": "teacher change assign replace substitute class new",
+   "page": "manage",
+   "steps": [
+    "Open All classes, and press the pencil on the class.",
+    "Choose the new teacher, and save. The new teacher sees everything from before."
+   ],
+   "tip": null
+  },
+  {
+   "id": "find-student",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "Find a student or a family",
+   "words": "find search student parent family look child contact phone email",
+   "page": "people",
+   "steps": [
+    "Open People and accounts.",
+    "Type a parent's, child's or teacher's name, or an email, in Search people."
+   ],
+   "tip": null
+  },
+  {
+   "id": "add-teacher",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "People",
+   "title": "Add a teacher or staff account",
+   "words": "teacher staff account add invite new role user",
+   "page": "people",
+   "steps": [
+    "Open People and accounts, and press Add account.",
+    "Fill in the name, email and role.",
+    "Keep Email them an invitation ticked. They sign up with the same email and choose a password."
+   ],
+   "tip": null
+  },
+  {
+   "id": "edit-person",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "People",
+   "title": "Change a name, phone or email",
+   "words": "edit change name phone email account parent teacher wrong update",
+   "page": "people",
+   "steps": [
+    "Open People and accounts, and find the person.",
+    "Press Edit, change it, and press Save.",
+    "A new email starts working once they press the link we send to it."
+   ],
+   "tip": null
+  },
+  {
+   "id": "hours-principal",
+   "roles": [
+    "principal"
+   ],
+   "section": "People",
+   "title": "Turn on teacher hours and enter payment",
+   "words": "hour hours teacher pay payment timesheet salary month",
+   "page": "teacher-hours",
+   "steps": [
+    "Open Teacher hours, and press Turn on next to the teacher.",
+    "Each month, check the hours, and enter the payment.",
+    "The teacher sees it. Nobody else does."
+   ],
+   "tip": null
+  },
+  {
+   "id": "record-payment",
+   "roles": [
+    "principal"
+   ],
+   "section": "Payments",
+   "title": "Record a payment",
+   "words": "payment record paid receive received money cash check zelle family",
+   "page": "payments",
+   "steps": [
+    "Open Payments. Payments that parents reported are at the top.",
+    "Press Record payment next to the family.",
+    "Check the amount, how it was paid and the date, and press Save payment."
+   ],
+   "tip": "If a reported payment never came, press Not received."
+  },
+  {
+   "id": "unpaid",
+   "roles": [
+    "principal"
+   ],
+   "section": "Payments",
+   "title": "See who hasn't paid",
+   "words": "unpaid paid owe late overdue behind due list who tuition",
+   "page": "payments",
+   "steps": [
+    "Open Payments, then Who paid.",
+    "Choose the month or quarter, then Not paid."
+   ],
+   "tip": "Families get reminder emails by themselves until the payment is recorded."
+  },
+  {
+   "id": "plan",
+   "roles": [
+    "principal"
+   ],
+   "section": "Payments",
+   "title": "Change a child's plan, monthly or quarterly",
+   "words": "plan monthly quarterly change switch family bill billing",
+   "page": "payments",
+   "steps": [
+    "Open Payments, then Families.",
+    "Find the family, and choose the plan next to each child."
+   ],
+   "tip": null
+  },
+  {
+   "id": "fees",
+   "roles": [
+    "principal"
+   ],
+   "section": "Payments",
+   "title": "Change the fees and reminders",
+   "words": "fee fees tuition price discount sibling free reminder due amount set",
+   "page": "payments",
+   "steps": [
+    "Open Payments, then Fees and reminders.",
+    "Change the fee, the sibling discount, or from which child it's free.",
+    "What a family pays shows the result. Press Save."
+   ],
+   "tip": null
+  },
+  {
+   "id": "upload-payments",
+   "roles": [
+    "principal"
+   ],
+   "section": "Payments",
+   "title": "Upload payments from Excel",
+   "words": "excel upload import payment spreadsheet list file",
+   "page": "payments",
+   "steps": [
+    "Open Payments, then Upload.",
+    "Press Download the list, fill it in, and choose the file.",
+    "Check what was found, then save."
+   ],
+   "tip": null
+  },
+  {
+   "id": "announce",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Communication",
+   "title": "Send an announcement",
+   "words": "announcement announce email everyone parents teachers news send notify message all school",
+   "page": "announcements",
+   "steps": [
+    "Open Announcements, and press New announcement.",
+    "Choose who gets it: the school, or the families of one class.",
+    "Press Email me a test to see it first, then send."
+   ],
+   "tip": null
+  },
+  {
+   "id": "value-week",
+   "roles": [
+    "principal"
+   ],
+   "section": "Communication",
+   "title": "Choose the value of the week",
+   "words": "value week growth choose set assign",
+   "page": "newsletter",
+   "steps": [
+    "Open Newsletter. Value of the week is at the top.",
+    "Choose the Sunday and the value, and press Save.",
+    "If you don't choose, the six values take turns."
+   ],
+   "tip": null
+  },
+  {
+   "id": "answers",
+   "roles": [
+    "principal"
+   ],
+   "section": "Communication",
+   "title": "Add answers for the chat",
+   "words": "answer answers chat question assistant faq bot",
+   "page": "answers",
+   "steps": [
+    "Open Answers, and press Add an answer.",
+    "Write the question as parents would ask it, and your answer.",
+    "What people asked shows the questions that had no answer yet."
+   ],
+   "tip": null
+  },
+  {
+   "id": "calendar-add",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Communication",
+   "title": "Add a holiday, exam or event",
+   "words": "calendar holiday day off closed exam event date add break no class",
+   "page": "calendar",
+   "steps": [
+    "Open Calendar, and press Add a date.",
+    "Choose No class, Exam or Event, and the date.",
+    "Tick Tell parents and staff to email it. On a No class day, nobody is asked for attendance."
+   ],
+   "tip": null
+  },
+  {
+   "id": "event-sheet",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Communication",
+   "title": "Make an event sign-up sheet",
+   "words": "event potluck volunteer signup sheet bring help",
+   "page": "events",
+   "steps": [
+    "Open Event sign-up, and press New sign-up sheet.",
+    "Write what you need, such as Snacks, and how many people for each.",
+    "Parents choose a line. You see their full names."
+   ],
+   "tip": null
+  },
+  {
+   "id": "follow-up",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Following the school",
+   "title": "Follow up with families of absent children",
+   "words": "follow absent absence attendance low missed call done list",
+   "page": "home",
+   "steps": [
+    "Open Home, and press the follow-up card.",
+    "Talk with the family, then press Done. You can add a note.",
+    "The child comes back to the list only after a new absence."
+   ],
+   "tip": null
+  },
+  {
+   "id": "reports",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Following the school",
+   "title": "See how the school is doing",
+   "words": "report reports statistics analytics numbers chart attendance learning enrollment data",
+   "page": "reports",
+   "steps": [
+    "Open Reports.",
+    "The tabs show attendance, learning, enrollment and more.",
+    "Press Download PDF for a copy."
+   ],
+   "tip": null
+  },
+  {
+   "id": "teacher-rating",
+   "roles": [
+    "principal"
+   ],
+   "section": "Following the school",
+   "title": "See the teachers' rating",
+   "words": "rating teacher teachers score performance evaluation checklist",
+   "page": "reports",
+   "steps": [
+    "Open Reports, then Teachers.",
+    "Press More next to a name to see what's left from the last school day.",
+    "Under Teachers' checklist after class, you can add your own lines."
+   ],
+   "tip": null
+  },
+  {
+   "id": "portal-use",
+   "roles": [
+    "principal"
+   ],
+   "section": "Following the school",
+   "title": "See who uses the portal",
+   "words": "portal use usage visit login who often active reminder miss",
+   "page": "reports",
+   "steps": [
+    "Open Reports, then Portal use.",
+    "Choose Teachers, Parents or Staff.",
+    "Under Parents, you can turn on a kind email to those who haven't come for 1 or 2 weeks."
+   ],
+   "tip": null
+  },
+  {
+   "id": "report-cards",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Following the school",
+   "title": "Print report cards",
+   "words": "report card cards print pdf download quarter all student",
+   "page": "progress",
+   "steps": [
+    "Open Progress, and press the class.",
+    "Choose the dates, and press Download all report cards.",
+    "Reports, then Learning, shows which classes still have levels or comments missing."
+   ],
+   "tip": null
+  },
+  {
+   "id": "attendance-report",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Following the school",
+   "title": "Download the attendance report",
+   "words": "attendance report quarterly pdf download print quarter",
+   "page": "attendance",
+   "steps": [
+    "Open Attendance, and press Quarterly report.",
+    "Choose the quarter and the class, and download it."
+   ],
+   "tip": null
+  },
+  {
+   "id": "new-year",
+   "roles": [
+    "principal"
+   ],
+   "section": "Following the school",
+   "title": "Start a new school year",
+   "words": "year new reset archive start end summer export excel",
+   "page": "manage",
+   "steps": [
+    "Open All classes, and go down to Start a new school year.",
+    "First press Download Excel and Download PDF, and keep both files.",
+    "Reset all students empties the classes for the new year. It asks you first."
+   ],
+   "tip": "Do this once a year, after the last report cards."
+  }
+ ]
+}

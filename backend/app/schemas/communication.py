@@ -132,10 +132,37 @@ class AskIn(Schema):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
 
 
+class GuideTopicOut(Schema):
+    id: str
+    section: str
+    title: str
+    words: str  # also found by these
+    page: str  # the page it happens on
+    steps: list[str]
+    tip: str | None
+
+
+class GuideStartOut(Schema):
+    page: str
+    text: str
+
+
+class RoleGuideOut(Schema):
+    role: Role
+    start: list[GuideStartOut]
+    topics: list[GuideTopicOut]
+
+
+class GuideOut(Schema):
+    guides: list[RoleGuideOut]  # the reader's own first
+
+
 class AskOut(Schema):
     answer: str
     answered: bool
     used_ai: bool
+    topic: GuideTopicOut | None  # when the answer is from the guide
+    more: list[GuideTopicOut]  # others that may help
 
 
 class AskedOut(Schema):

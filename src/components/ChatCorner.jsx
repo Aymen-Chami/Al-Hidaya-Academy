@@ -37,16 +37,19 @@ export default function ChatCorner({ user, notify, navigate }) {
             </button>
           </header>
           <div className="chat__body" ref={bodyRef}>
-            <p className="muted">Hours, classes, registration, fees and payments. Please don't include private details about your child.</p>
+            <p className="muted">Ask about the school, or how to do something in the portal. Please don't include private details about a child.</p>
             <AskBox log={log} setLog={setLog} notify={notify} navigate={go} />
           </div>
-          {user.role === "family" && (
-            <footer className="chat__foot">
+          <footer className="chat__foot">
+            <button type="button" className="btn btn--link" onClick={() => go("guide")}>
+              Open the guide
+            </button>
+            {user.role === "family" && (
               <button type="button" className="btn btn--link" onClick={() => go("messages?new=feedback")}>
                 Give the school feedback
               </button>
-            </footer>
-          )}
+            )}
+          </footer>
         </section>
       )}
       <button ref={buttonRef} type="button" className="chat-button" aria-expanded={open} aria-label={open ? "Close the chat" : "Ask a question"} title="Ask a question" onClick={() => setOpen((o) => !o)}>

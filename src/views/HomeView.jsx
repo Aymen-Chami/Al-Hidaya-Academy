@@ -10,6 +10,7 @@ import ChildCards, { Celebration } from "../components/ChildCards";
 import Insights from "../components/Insights";
 import { MyRating } from "../components/TeacherRating";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Pill } from "../components/ui";
+import WelcomeGuide from "../components/WelcomeGuide";
 import WeekAtHome, { TeacherValue } from "../components/WeekAtHome";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
@@ -23,6 +24,7 @@ export default function HomeView({ navigate, alerts, notify }) {
   return (
     <div className="page">
       <PageHeader eyebrow="Home" icon={House} title={`Welcome, ${user.first_name}`} description={new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} />
+      <WelcomeGuide user={user} navigate={navigate} />
       <Body user={user} navigate={navigate} alerts={alerts} notify={notify} />
     </div>
   );

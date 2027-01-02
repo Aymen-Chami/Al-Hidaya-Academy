@@ -22,6 +22,7 @@ from app.schemas.communication import (
     ClassNewsletterOut,
     CreatedOut,
     FamilyNewsletterOut,
+    GuideOut,
     NewsletterCopy,
     NewsletterIn,
     OversightOut,
@@ -31,7 +32,7 @@ from app.schemas.communication import (
     ThreadIn,
     ThreadOut,
 )
-from app.services import assistant
+from app.services import assistant, guide
 from app.services.engine import messages as engine
 from app.services.engine.newsletter import last_sunday, save_newsletter
 from app.services.engine.tuition import days_before
@@ -128,7 +129,13 @@ async def my_newsletters(user: CurrentUser, session: SessionDep) -> list[FamilyN
 
 @router.post("/assistant/ask")
 async def ask_assistant(body: AskIn, user: CurrentUser, session: SessionDep) -> AskOut:
-    return AskOut.model_validate(await assistant.ask(session, user.id, body.question))
+    return AskOut.model_validate(await assistant.ask(session, user.id, user.role, body.question))
+
+
+@router.get("/guide")
+async def get_guide(user: CurrentUser) -> GuideOut:
+    """How to do everything in the portal, for this person's role."""
+    return GuideOut.model_validate(guide.guide_for(user.role))
 
 
 @router.get("/assistant/answers")
