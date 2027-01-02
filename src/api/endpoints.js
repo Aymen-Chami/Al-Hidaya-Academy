@@ -171,6 +171,8 @@ export const assistantApi = {
   addAnswer: (fields) => post("/assistant/answers", fields),
   updateAnswer: (id, fields) => put(`/assistant/answers/${id}`, fields),
   removeAnswer: (id) => del(`/assistant/answers/${id}`),
+  removeQuestion: (id) => del(`/assistant/questions/${id}`),
+  removeOldQuestions: (days) => del(`/assistant/questions?older_than_days=${days}`), // 0 = all
 };
 
 export const safetyApi = {

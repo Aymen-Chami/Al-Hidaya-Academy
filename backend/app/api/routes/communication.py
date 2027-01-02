@@ -1,8 +1,9 @@
 """Messages, the weekly newsletter, the parents' assistant, and the menu badges."""
 
 from datetime import date, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 from sqlalchemy import and_, delete, insert, select, update
 
 from app.api.deps import CanTeachUser, CurrentUser, PrincipalUser, SessionDep, actor
@@ -27,6 +28,7 @@ from app.schemas.communication import (
     NewsletterIn,
     OversightOut,
     RecipientOut,
+    RemovedOut,
     ReplyIn,
     ThreadDetailOut,
     ThreadIn,
@@ -186,6 +188,26 @@ async def delete_answer(answer_id: int, user: PrincipalUser) -> None:
         if not (await tx.session.execute(delete(answers_t).where(answers_t.c.id == answer_id))).rowcount:
             raise not_found("Answer")
         tx.audit(actor(user), "answer.deleted", "answer", answer_id)
+
+
+@router.delete("/assistant/questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_question(question_id: int, user: PrincipalUser) -> None:
+    async with engine_tx() as tx:
+        stmt = delete(assistant_questions_t).where(assistant_questions_t.c.id == question_id)
+        if not (await tx.session.execute(stmt)).rowcount:
+            raise not_found("Question")
+        tx.audit(actor(user), "question.deleted", "question", question_id)
+
+
+@router.delete("/assistant/questions")
+async def delete_old_questions(user: PrincipalUser, older_than_days: Annotated[int, Query(ge=0, le=365)]) -> RemovedOut:
+    """Everything asked before that many days ago; 0 removes them all."""
+    async with engine_tx() as tx:
+        before = clock.utcnow() - timedelta(days=older_than_days)
+        stmt = delete(assistant_questions_t).where(assistant_questions_t.c.created_at <= before)
+        removed = (await tx.session.execute(stmt)).rowcount
+        tx.audit(actor(user), "questions.deleted", "question", None, count=removed, older_than_days=older_than_days)
+    return RemovedOut(removed=removed)
 
 
 # ---------------------------------------------------------------- badges

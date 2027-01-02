@@ -5,7 +5,7 @@ import { assistantApi } from "../api/endpoints";
 import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
 import { ROLE_LABELS } from "../auth/context";
 import { useAction, useResource } from "../lib/hooks";
-import { formatDateTime } from "../lib/domain";
+import { formatDateTime, plural } from "../lib/domain";
 
 export default function AnswersView({ notify }) {
   const page = useResource(assistantApi.manage, { interval: 0 });
@@ -53,7 +53,7 @@ export default function AnswersView({ notify }) {
       <div className="page-tabs">
         <Segmented label="Show" options={[{ value: "answers", label: "My answers" }, { value: "asked", label: "What people asked" }]} value={tab} onChange={setTab} />
       </div>
-      {tab === "asked" && <Asked asked={asked} onAnswer={(q) => edit({ question: q.question.slice(0, 200), answer: "" })} />}
+      {tab === "asked" && <Asked {...{ asked, run, busy }} reload={page.reload} onAnswer={(q) => edit({ question: q.question.slice(0, 200), answer: "" })} />}
       {tab === "answers" && (
         <section className="panel section-gap" aria-label="Approved answers">
           {answers.length === 0 && (
@@ -102,7 +102,19 @@ const WHO = [
   { value: "open", label: "Open" },
 ];
 
-function Asked({ asked, onAnswer }) {
+const CLEAR = {
+  30: { label: "Older than 30 days", title: "Remove all questions older than 30 days?" },
+  90: { label: "Older than 90 days", title: "Remove all questions older than 90 days?" },
+  0: { label: "All of them", title: "Remove every question?" },
+};
+
+function Asked({ asked, run, busy, reload, onAnswer }) {
+  const [clearing, setClearing] = useState(null); // days
+  const clear = () =>
+    run("clear", () => assistantApi.removeOldQuestions(clearing), {
+      success: ({ removed }) => (removed === 0 ? "There were none that old." : `${plural(removed, "question")} removed.`),
+      after: () => (setClearing(null), reload()),
+    });
   const [who, setWho] = useState("all");
   const shown = asked.filter((q) => who === "all" || (who === "open" ? !q.answered : q.by?.role === who));
   return (
@@ -115,6 +127,21 @@ function Asked({ asked, onAnswer }) {
         <Segmented label="Questions from" options={WHO} value={who} onChange={setWho} />
       </div>
       {shown.length === 0 && <p className="muted section-gap--sm">No questions here.</p>}
+      {asked.length > 0 && clearing === null && (
+        <select className="input input--sm asked-clear" aria-label="Remove old questions" value="" onChange={(e) => setClearing(Number(e.target.value))}>
+          <option value="" disabled>
+            Remove old questions…
+          </option>
+          {["30", "90", "0"].map((days) => (
+            <option key={days} value={days}>
+              {CLEAR[days].label}
+            </option>
+          ))}
+        </select>
+      )}
+      {clearing !== null && (
+        <ConfirmStrip title={CLEAR[clearing].title} body="They can't be brought back. Your answers stay as they are." confirmLabel="Remove" busy={busy === "clear"} onCancel={() => setClearing(null)} onConfirm={clear} />
+      )}
       <ul className="rows">
         {shown.map((q) => (
           <li key={q.id} className="rows__item">
@@ -135,6 +162,9 @@ function Asked({ asked, onAnswer }) {
                 Add an answer
               </button>
             )}
+            <ActionButton className="icon-btn icon-btn--danger" busy={busy === `question-${q.id}`} aria-label={`Remove the question: ${q.question}`} title="Remove" onClick={() => run(`question-${q.id}`, () => assistantApi.removeQuestion(q.id), { success: "Question removed.", after: reload })}>
+              <Trash2 size={16} aria-hidden="true" />
+            </ActionButton>
           </li>
         ))}
       </ul>

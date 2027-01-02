@@ -165,6 +165,10 @@ class AskOut(Schema):
     more: list[GuideTopicOut]  # others that may help
 
 
+class RemovedOut(Schema):
+    removed: int
+
+
 class AskerOut(Schema):
     name: str
     role: Role

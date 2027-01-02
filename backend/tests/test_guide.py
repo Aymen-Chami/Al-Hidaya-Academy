@@ -105,3 +105,24 @@ async def test_the_principal_sees_who_asked_from_now_on(app):
     assert new["by"] == {"name": f"{parent.first_name} {parent.last_name}", "role": "family"} and old["by"] is None
     async with await f.login(app, await f.create_user(M)) as c:
         assert (await c.get(f"{V1}/assistant/answers")).status_code == 403
+
+
+async def test_the_principal_can_remove_one_question_or_the_old_ones(app, frozen_clock):
+    async with await f.login(app, await f.create_user(F)) as c:
+        for question in ("Old one?", "Recent one?", "Last one?"):
+            await c.post(f"{V1}/assistant/ask", json={"question": question})
+            frozen_clock.advance(hours=24 * 5)
+    async with await f.login(app, await f.create_user(P)) as c:
+
+        async def left():
+            return [q["question"] for q in (await c.get(f"{V1}/assistant/answers")).json()["asked"]]
+
+        url = f"{V1}/assistant/questions"
+        assert (await c.delete(url)).status_code == 422  # never everything by accident
+        assert (await c.delete(url, params={"older_than_days": 12})).json() == {"removed": 1}
+        assert await left() == ["Last one?", "Recent one?"]
+        newest = (await c.get(f"{V1}/assistant/answers")).json()["asked"][0]["id"]
+        assert (await c.delete(f"{url}/{newest}")).status_code == 204
+        assert (await c.delete(f"{url}/{newest}")).status_code == 404
+        assert (await c.delete(url, params={"older_than_days": 0})).json() == {"removed": 1}
+        assert await left() == []

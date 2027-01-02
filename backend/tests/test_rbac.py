@@ -195,6 +195,8 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/assistant/ask"): AUTH,
     ("GET", "/guide"): AUTH,
     ("GET", "/assistant/answers"): PRINCIPAL,
+    ("DELETE", "/assistant/questions/{question_id}"): PRINCIPAL,
+    ("DELETE", "/assistant/questions"): PRINCIPAL,
     ("POST", "/assistant/answers"): PRINCIPAL,
     ("PUT", "/assistant/answers/{answer_id}"): PRINCIPAL,
     ("DELETE", "/assistant/answers/{answer_id}"): PRINCIPAL,

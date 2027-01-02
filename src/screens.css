@@ -4722,3 +4722,8 @@ button.glance__card:hover,
 .asked-filter {
   margin: var(--space-3) 0;
 }
+
+.asked-clear {
+  width: auto;
+  max-width: 100%;
+}
